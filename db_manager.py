@@ -2364,12 +2364,19 @@ class DatabaseManager:
     # ------------------------------------------------------------------ #
     @synchronized
     def get_installer_profile(self) -> dict:
-        """Fetch installer company information, accreditation, agreement document, and digital seal/signature."""
+        """Fetch installer company information, commercial credentials, accreditation, agreement document, and digital seal/signature."""
         return {
             "company_name": self.get_setting("installer_company_name", ""),
             "installer_name": self.get_setting("installer_name", ""),
+            "activity": self.get_setting("installer_activity", ""),
+            "address": self.get_setting("installer_address", ""),
             "phone": self.get_setting("installer_phone", ""),
             "city": self.get_setting("installer_city", ""),
+            "rc": self.get_setting("installer_rc", ""),
+            "nif": self.get_setting("installer_nif", ""),
+            "nis": self.get_setting("installer_nis", ""),
+            "ai": self.get_setting("installer_ai", ""),
+            "rib": self.get_setting("installer_rib", ""),
             "accreditation_ref": self.get_setting("installer_accreditation_ref", ""),
             "accreditation_date": self.get_setting("installer_accreditation_date", ""),
             "agreement_doc_b64": self.get_setting("installer_agreement_doc_b64", ""),
@@ -2381,22 +2388,27 @@ class DatabaseManager:
 
     @synchronized
     def save_installer_profile(self, data: dict) -> bool:
-        """Save installer company information, accreditation, agreement document, and digital seal/signature."""
+        """Save installer company information, commercial credentials, accreditation, agreement document, and digital seal/signature."""
         try:
             if not isinstance(data, dict):
                 return False
-            if "company_name" in data:
-                self.set_setting("installer_company_name", str(data["company_name"]).strip())
-            if "installer_name" in data:
-                self.set_setting("installer_name", str(data["installer_name"]).strip())
-            if "phone" in data:
-                self.set_setting("installer_phone", str(data["phone"]).strip())
-            if "city" in data:
-                self.set_setting("installer_city", str(data["city"]).strip())
-            if "accreditation_ref" in data:
-                self.set_setting("installer_accreditation_ref", str(data["accreditation_ref"]).strip())
-            if "accreditation_date" in data:
-                self.set_setting("installer_accreditation_date", str(data["accreditation_date"]).strip())
+            for field, key in [
+                ("company_name", "installer_company_name"),
+                ("installer_name", "installer_name"),
+                ("activity", "installer_activity"),
+                ("address", "installer_address"),
+                ("phone", "installer_phone"),
+                ("city", "installer_city"),
+                ("rc", "installer_rc"),
+                ("nif", "installer_nif"),
+                ("nis", "installer_nis"),
+                ("ai", "installer_ai"),
+                ("rib", "installer_rib"),
+                ("accreditation_ref", "installer_accreditation_ref"),
+                ("accreditation_date", "installer_accreditation_date"),
+            ]:
+                if field in data:
+                    self.set_setting(key, str(data[field] or "").strip())
             if "agreement_doc_b64" in data:
                 self.set_setting("installer_agreement_doc_b64", str(data["agreement_doc_b64"] or ""))
             if "agreement_doc_name" in data:

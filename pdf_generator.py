@@ -118,6 +118,7 @@ ALGERIAN_WILAYAS_LATIN_TO_AR = {
     "msila": "المسيلة", "m'sila": "المسيلة", "mascara": "معسكر", "ouargla": "ورقلة",
     "oran": "وهران", "el bayadh": "البيض", "bayadh": "البيض", "illizi": "إليزي",
     "bordj bou arreridj": "برج بوعريريج", "bba": "برج بوعريريج", "boumerdes": "بومرداس",
+    "khemis miliana": "خميس مليانة", "khmis miliana": "خميس مليانة", "ain defla": "عين الدفلى", "aïn defla": "عين الدفلى",
     "boumerdès": "بومرداس", "el tarf": "الطارف", "tarf": "الطارف", "tindouf": "تندوف",
     "tissemsilt": "تيسمسيلت", "el oued": "الوادي", "oued": "الوادي", "khenchela": "خنشلة",
     "souk ahras": "سوق أهراس", "tipaza": "تيبازة", "tipasa": "تيبازة", "mila": "ميلة",
@@ -406,11 +407,14 @@ class PDFGenerator:
         pob = client.get("pob", "")
         dob_pob = f"{dob} بـ {pob}".strip(" بـ ") if dob or pob else ""
         self._stamp_field(page, fitz.Rect(38, 218, 465, 234), dob_pob, fontname=fontname)
-        self._stamp_field(page, fitz.Rect(38, 242, 465, 258), client.get("nationality", "جزائرية"), fontname=fontname)
+        nat = (client.get("nationality") or "جزائرية").strip()
+        if nat.lower() in ("algérienne", "algerienne", "algerian"):
+            nat = "جزائرية"
+        self._stamp_field(page, fitz.Rect(38, 242, 465, 258), nat, fontname=fontname)
         
-        addr = client.get("address", "")
-        city = client.get("city", "")
-        full_addr = f"{addr}، {city}".strip("، ") if addr or city else ""
+        addr = (client.get("address") or "").strip()
+        city = (client.get("city") or "").strip()
+        full_addr = addr if (city and city in addr) else (f"{addr}، {city}".strip("، ") if addr or city else "")
         self._stamp_field(page, fitz.Rect(38, 266, 465, 282), full_addr, fontname=fontname)
         self._stamp_field(page, fitz.Rect(38, 290, 475, 306), client.get("profession", ""), fontname=fontname)
         self._stamp_field(page, fitz.Rect(38, 314, 438, 330), client.get("activity_type", ""), fontname=fontname)
@@ -508,9 +512,9 @@ class PDFGenerator:
         dob_pob = f"{dob} بـ {pob}".strip(" بـ ") if dob or pob else ""
         self._stamp_field(page, fitz.Rect(38, 296, 445, 312), dob_pob, fontname=fontname)
 
-        addr = client.get("address", "")
-        city = client.get("city", "")
-        full_addr = f"{addr}، {city}".strip("، ") if addr or city else ""
+        addr = (client.get("address") or "").strip()
+        city = (client.get("city") or "").strip()
+        full_addr = addr if (city and city in addr) else (f"{addr}، {city}".strip("، ") if addr or city else "")
         self._stamp_field(page, fitz.Rect(38, 318, 450, 334), full_addr, fontname=fontname)
 
         # ID Document (exact calibrated dots)
@@ -525,7 +529,10 @@ class PDFGenerator:
         self._stamp_field(page, fitz.Rect(38, 384, 188, 400), client.get("passport_expiry_date", ""), fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=10.0, min_size=6.0)
 
         # Nationality
-        self._stamp_field(page, fitz.Rect(38, 406, 465, 422), client.get("nationality", "جزائرية"), fontname=fontname)
+        nat = (client.get("nationality") or "جزائرية").strip()
+        if nat.lower() in ("algérienne", "algerienne", "algerian"):
+            nat = "جزائرية"
+        self._stamp_field(page, fitz.Rect(38, 406, 465, 422), nat, fontname=fontname)
 
         # Corporate
         self._stamp_field(page, fitz.Rect(309, 428, 398, 444), client.get("company_name", ""), fontname=fontname, max_size=10.0, min_size=6.0)
@@ -561,84 +568,165 @@ class PDFGenerator:
     def generate_annex3(self, client_data: dict, purchases: list[dict] = None, output_name="annex3.pdf") -> str | bytes:
         """
         Stamp client info and individual serialized equipment onto the extended Annex 3 template.
-        Supports up to 15 camera rows with:
-        - Equipment designation (تعيين التجهيزات)
-        - Nature & Model (طبيعة التجهيزات)
-        - Quantity (الكمية)
-        - Serial number / registration (الرقم التسلسلي)
-        - Origin country (منشأ التجهيزات)
-        - Usage purpose (الغرض من استعمال التجهيزات - شخصي أو مهني)
-        - Installation location (مكان الاستعمال)
+        Paginates automatically across multiple pages (15 camera rows per page) when > 15 cameras.
         """
         if not os.path.exists(self.annex3_template):
             raise FileNotFoundError(f"Template not found: {self.annex3_template}")
 
-        doc = fitz.open(self.annex3_template)
-        page = doc[0]
-        fontname = "helv"
-        if self.font_path and os.path.exists(self.font_path):
-            try:
-                page.insert_font(fontname="f0", fontfile=self.font_path)
-                fontname = "f0"
-            except Exception:
-                fontname = "helv"
+        tpl_doc = fitz.open(self.annex3_template)
+        doc = fitz.open()
 
         client = self._prepare_client_data(client_data)
         today = date.today().strftime("%d/%m/%Y")
 
-        # 1. Identity Fields (floating on top of points)
-        self._stamp_field(page, fitz.Rect(38, 154, 405, 170), client.get("display_name", ""), fontname=fontname)
-        
-        addr = client.get("address", "")
-        city = client.get("city", "")
-        full_addr = f"{addr}، {city}".strip("، ") if addr or city else ""
-        self._stamp_field(page, fitz.Rect(38, 176, 420, 192), full_addr, fontname=fontname)
-        
-        prof = client.get("profession") or client.get("activity_type") or ""
-        self._stamp_field(page, fitz.Rect(38, 198, 365, 214), prof, fontname=fontname)
-
-        # 2. Equipment Rows on Extended Table (up to 15 rows)
-        purchases_list = list(purchases) if purchases else []
-        y_start = 321.61
-        row_height = 20.0
-
-        for i, cam in enumerate(purchases_list):
-            if i >= 15:
-                break
-            y = y_start + (i * row_height)
-            
-            desig = cam.get("equipment_designation") or "كاميرا مراقبة"
-            model_part = cam.get("model_name", "") or ""
-            nature_part = cam.get("equipment_nature", "") or ""
-            nature = f"{model_part} ({nature_part})".strip(" ()") if nature_part else model_part
-            qty = "1"
-            sn = cam.get("serial_number", "") or ""
-            origin = cam.get("origin_country") or client.get("origin_country") or "الصين"
-            purpose = client.get("usage_purpose") or "مهني"
-            site_addr = client.get("address") or full_addr or "مقر النشاط"
-
-            # Col 0 (472.63 - 530.0): تعيين التجهيزات
-            self._stamp_field(page, fitz.Rect(473, y + 1, 529, y + 19), desig, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=8.0, min_size=5.5, whiteout=False)
-            # Col 1 (384.47 - 472.63): طبيعة التجهيزات
-            self._stamp_field(page, fitz.Rect(385, y + 1, 472, y + 19), nature, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=8.0, min_size=5.0, whiteout=False)
-            # Col 2 (327.50 - 384.47): كمية التجهيزات
-            self._stamp_field(page, fitz.Rect(328, y + 1, 384, y + 19), qty, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.5, min_size=7.0, whiteout=False)
-            # Col 3 (247.56 - 327.50): الرقم التسلسلي
-            self._stamp_field(page, fitz.Rect(248, y + 1, 327, y + 19), sn, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=8.5, min_size=5.5, whiteout=False)
-            # Col 4 (188.60 - 247.56): منشأ التجهيزات
-            self._stamp_field(page, fitz.Rect(189, y + 1, 247, y + 19), origin, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.0, min_size=6.0, whiteout=False)
-            # Col 5 (93.64 - 188.60): الغرض من استعمال التجهيزات
-            self._stamp_field(page, fitz.Rect(94, y + 1, 188, y + 19), purpose, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.0, min_size=6.0, whiteout=False)
-            # Col 6 (29.0 - 93.64): مكان الاستعمال
-            self._stamp_field(page, fitz.Rect(30, y + 1, 93, y + 19), site_addr, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=8.0, min_size=5.5, whiteout=False)
-
-        # 3. Date & City (City after حرر بـ, Date after في)
+        addr = (client.get("address") or "").strip()
+        city = (client.get("city") or "").strip()
+        full_addr = addr if (city and city in addr) else (f"{addr}، {city}".strip("، ") if addr or city else "")
+        prof = (client.get("profession") or client.get("activity_type") or "").strip()
         sig_city = self._get_signature_city(client, lang="ar")
-        self._stamp_field(page, fitz.Rect(155, 638, 192, 654), sig_city, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.5, min_size=6.0, whiteout=True)
-        self._stamp_field(page, fitz.Rect(95, 638, 150, 654), today, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.5, min_size=6.0, whiteout=True)
 
-        # 4. Installer Stamp & Signature
-        self._stamp_installer_seal_and_signature(page, seal_rect=fitz.Rect(110, 660, 195, 740), sig_rect=fitz.Rect(45, 675, 125, 735))
+        purchases_list = list(purchases) if purchases else []
+
+        # Group cameras by (model_name, equipment_designation, equipment_nature)
+        grouped = []
+        group_map = {}
+        for cam in purchases_list:
+            key = (
+                (cam.get("model_name") or "").strip(),
+                (cam.get("equipment_designation") or "كاميرات مراقبة داخلية").strip(),
+                (cam.get("equipment_nature") or "").strip(),
+                (cam.get("origin_country") or client.get("origin_country") or "الصين").strip(),
+            )
+            if key not in group_map:
+                entry = {
+                    "model_name": key[0],
+                    "equipment_designation": key[1],
+                    "equipment_nature": key[2],
+                    "origin_country": key[3],
+                    "serials": [],
+                }
+                group_map[key] = entry
+                grouped.append(entry)
+            sn = (cam.get("serial_number") or "").strip()
+            if sn:
+                group_map[key]["serials"].append(sn)
+
+        y_top = 321.61
+        y_bot = 621.61
+        table_h = y_bot - y_top  # 300.0 pt
+        col_bounds = [29.0, 93.64, 188.60, 247.56, 327.50, 384.47, 472.63, 530.0]
+
+        # Build pages of grouped model rows (splitting a group's serials across pages only if > 42 serials)
+        max_lines_per_page = 42
+        pages_data = []
+        cur_page_groups = []
+        cur_lines = 0
+        for grp in grouped:
+            sns = grp["serials"] or [""]
+            # Split very large serial lists across pages if needed
+            for start in range(0, len(sns), max_lines_per_page):
+                slice_sns = sns[start:start + max_lines_per_page]
+                needed = max(1, len(slice_sns))
+                if cur_page_groups and (cur_lines + needed > max_lines_per_page):
+                    pages_data.append(cur_page_groups)
+                    cur_page_groups = []
+                    cur_lines = 0
+                cur_page_groups.append({**grp, "serials": slice_sns, "total_qty": len(sns)})
+                cur_lines += needed
+        if cur_page_groups or not pages_data:
+            pages_data.append(cur_page_groups)
+
+        for page_groups in pages_data:
+            doc.insert_pdf(tpl_doc, from_page=0, to_page=0)
+            page = doc[-1]
+            fontname = "helv"
+            if self.font_path and os.path.exists(self.font_path):
+                try:
+                    page.insert_font(fontname="f0", fontfile=self.font_path)
+                    fontname = "f0"
+                except Exception:
+                    fontname = "helv"
+
+            # 1. Identity Fields (floating on top of points)
+            self._stamp_field(page, fitz.Rect(38, 154, 405, 170), client.get("display_name", ""), fontname=fontname)
+            self._stamp_field(page, fitz.Rect(38, 176, 420, 192), full_addr, fontname=fontname)
+            self._stamp_field(page, fitz.Rect(38, 198, 365, 214), prof, fontname=fontname)
+
+            # 2. Whiteout preprinted 15-row grid lines inside table body, redraw outer + vertical dividers
+            page.draw_rect(fitz.Rect(col_bounds[0] + 0.5, y_top + 0.5, col_bounds[-1] - 0.5, y_bot - 0.5),
+                           color=None, fill=(1.0, 1.0, 1.0))
+            page.draw_rect(fitz.Rect(col_bounds[0], y_top, col_bounds[-1], y_bot), color=(0.0, 0.0, 0.0), width=0.8)
+            for cx in col_bounds[1:-1]:
+                page.draw_line(fitz.Point(cx, y_top), fitz.Point(cx, y_bot), color=(0.0, 0.0, 0.0), width=0.8)
+
+            # Distribute vertical height proportionally across model groups (horizontal line ONLY between models)
+            total_lines = sum(max(1, len(g["serials"])) for g in page_groups) or 1
+            curr_y = y_top
+            for g_idx, grp in enumerate(page_groups):
+                sns = grp["serials"]
+                n_sn = max(1, len(sns))
+                # Allocate height proportional to serial count (fills table cleanly)
+                if g_idx == len(page_groups) - 1:
+                    grp_h = y_bot - curr_y
+                else:
+                    grp_h = (table_h * n_sn) / total_lines
+
+                # Horizontal divider line ONLY between different models
+                if g_idx > 0:
+                    page.draw_line(fitz.Point(col_bounds[0], curr_y), fitz.Point(col_bounds[-1], curr_y), color=(0.0, 0.0, 0.0), width=0.8)
+
+                desig = grp["equipment_designation"]
+                model_part = grp["model_name"]
+                nature_part = grp["equipment_nature"]
+                nature = f"{model_part} ({nature_part})".strip(" ()") if nature_part else model_part
+                qty = str(grp.get("total_qty") or len(sns) or 1)
+                origin = grp["origin_country"]
+                purpose = client.get("usage_purpose") or "مهني"
+                site_addr = addr or full_addr or "مقر النشاط"
+
+                # Vertical center band for single-value merged cells
+                mid_y = curr_y + (grp_h / 2.0)
+                band = fitz.Rect(0, max(curr_y + 2, mid_y - 10), 0, min(curr_y + grp_h - 2, mid_y + 10))
+
+                # Col 0 (472.63 - 530.0): تعيين التجهيزات
+                self._stamp_field(page, fitz.Rect(473, band.y0, 529, band.y1), desig, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=8.5, min_size=5.5, whiteout=False)
+                # Col 1 (384.47 - 472.63): طبيعة التجهيزات
+                self._stamp_field(page, fitz.Rect(385, band.y0, 472, band.y1), nature, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=8.5, min_size=5.5, whiteout=False)
+                # Col 2 (327.50 - 384.47): كمية التجهيزات
+                self._stamp_field(page, fitz.Rect(328, band.y0, 384, band.y1), qty, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=10.5, min_size=7.0, whiteout=False)
+                # Col 3 (247.56 - 327.50): الرقم التسلسلي (ALL serials stacked dynamically inside merged cell)
+                sn_line_h = min(14.0, (grp_h - 4.0) / n_sn)
+                sn_font = round(min(8.5, max(5.2, sn_line_h * 0.78)), 2)
+                total_sn_h = n_sn * sn_line_h
+                sn_start_y = curr_y + max(2.0, (grp_h - total_sn_h) / 2.0)
+                for s_i, sn in enumerate(sns):
+                    sy = sn_start_y + (s_i * sn_line_h)
+                    self._insert_box_text(
+                        page,
+                        fitz.Rect(248.5, sy, 326.5, sy + sn_line_h + 1.0),
+                        sn,
+                        fontname=fontname,
+                        max_size=sn_font,
+                        min_size=4.8,
+                        align=fitz.TEXT_ALIGN_CENTER,
+                    )
+                # Col 4 (188.60 - 247.56): منشأ التجهيزات
+                self._stamp_field(page, fitz.Rect(189, band.y0, 247, band.y1), origin, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.0, min_size=6.0, whiteout=False)
+                # Col 5 (93.64 - 188.60): الغرض من استعمال التجهيزات
+                self._stamp_field(page, fitz.Rect(94, band.y0, 188, band.y1), purpose, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.0, min_size=6.0, whiteout=False)
+                # Col 6 (29.0 - 93.64): مكان الاستعمال
+                self._stamp_field(page, fitz.Rect(30, band.y0, 93, band.y1), site_addr, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=8.0, min_size=5.5, whiteout=False)
+
+                curr_y += grp_h
+
+            # 3. Date & City (City after حرر بـ, Date after في)
+            self._stamp_field(page, fitz.Rect(155, 638, 192, 654), sig_city, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.5, min_size=6.0, whiteout=True)
+            self._stamp_field(page, fitz.Rect(95, 638, 150, 654), today, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.5, min_size=6.0, whiteout=True)
+
+            # 4. Installer Stamp & Signature
+            self._stamp_installer_seal_and_signature(page, seal_rect=fitz.Rect(110, 660, 195, 740), sig_rect=fitz.Rect(45, 675, 125, 735))
+
+        tpl_doc.close()
 
         if output_name is None:
             pdf_bytes = doc.tobytes(deflate=True, garbage=4)
@@ -677,9 +765,9 @@ class PDFGenerator:
         self._stamp_field(page, fitz.Rect(35, 306, 380, 322), c_name, fontname=fontname, align=fitz.TEXT_ALIGN_RIGHT)
 
         # 2. Installation Location (عنوان مكان استغلال نظام كاميرات المراقبة)
-        addr = client.get("address", "")
-        city = client.get("city", "")
-        full_addr = f"{addr}، {city}".strip("، ") if addr or city else ""
+        addr = (client.get("address") or "").strip()
+        city = (client.get("city") or "").strip()
+        full_addr = addr if (city and city in addr) else (f"{addr}، {city}".strip("، ") if addr or city else "")
         site_loc = client.get("storage_location") or client.get("company_hq") or full_addr
         self._stamp_field(page, fitz.Rect(35, 328, 310, 344), site_loc, fontname=fontname, align=fitz.TEXT_ALIGN_RIGHT)
 
@@ -708,7 +796,9 @@ class PDFGenerator:
         cameras: list[dict] = None,
         output_path: str = None,
         output_name: str = None,
-        return_bytes: bool = False
+        return_bytes: bool = False,
+        title_fr: str = "PROCÈS-VERBAL DE RÉCEPTION & DE LIVRAISON",
+        title_ar: str = "محضر استلام وتسليم وتثبيت معدات المراقبة بالكاميرات"
     ) -> str | bytes:
         """
         Pure PyMuPDF vector generation of Procès-Verbal de Réception & de Livraison (PV de Pose).
@@ -765,64 +855,113 @@ class PDFGenerator:
             if page_idx == 0:
                 # Full Primary Header
                 p.draw_rect(fitz.Rect(33.0, 33.0, 562.0, 90.0), color=None, fill=(0.94, 0.96, 0.99))
-                p.insert_textbox(fitz.Rect(40.0, 38.0, 555.0, 58.0), "PROCÈS-VERBAL DE RÉCEPTION & DE LIVRAISON",
+                p.insert_textbox(fitz.Rect(40.0, 38.0, 555.0, 58.0), title_fr,
                                  fontname=fname, fontsize=11.0, align=fitz.TEXT_ALIGN_CENTER, color=(0.12, 0.22, 0.42))
-                p.insert_textbox(fitz.Rect(40.0, 56.0, 555.0, 74.0), shape_arabic("محضر استلام وتسليم وتثبيت معدات المراقبة بالكاميرات"),
+                p.insert_textbox(fitz.Rect(40.0, 56.0, 555.0, 74.0), shape_arabic(title_ar),
                                  fontname=fname, fontsize=11.0, align=fitz.TEXT_ALIGN_CENTER, color=(0.12, 0.22, 0.42))
                 p.insert_textbox(fitz.Rect(40.0, 74.0, 555.0, 88.0), f"Réf: {pv_ref}  |  Date: {today_str}",
                                  fontname=fname, fontsize=8.5, align=fitz.TEXT_ALIGN_CENTER, color=(0.35, 0.40, 0.48))
 
-                # Legal Citations Box
-                legal_text = "Établi en application du Décret exécutif n° 09-410 et de l'Arrêté interministériel du 23 août 2017 (J.O. n° 54) régissant les équipements sensibles de vidéosurveillance."
-                p.draw_rect(fitz.Rect(33.0, 94.0, 562.0, 114.0), color=None, fill=(0.98, 0.98, 0.99))
-                p.insert_textbox(fitz.Rect(36.0, 96.0, 559.0, 112.0), legal_text,
-                                 fontname=fname, fontsize=7.2, align=fitz.TEXT_ALIGN_CENTER, color=(0.30, 0.35, 0.40))
+                # Check if Facture mode with installer commercial info
+                profile = getattr(self, "installer_profile", {}) or {}
+                is_facture = "FACTURE" in (title_fr or "").upper()
 
-                # Client & Site Info Box (2 Columns)
-                y_info = 118.0
-                h_info = 76.0
-                p.draw_rect(fitz.Rect(35.0, y_info, 560.0, y_info + h_info), color=(0.78, 0.82, 0.88), width=0.8, fill=(0.97, 0.98, 1.0))
-                p.draw_line(fitz.Point(297.0, y_info), fitz.Point(297.0, y_info + h_info), color=(0.78, 0.82, 0.88), width=0.8)
+                if is_facture and (profile.get("installer_name") or profile.get("company_name")):
+                    # 2-Column Commercial Facture Header (y=94..196, exact same bottom as default)
+                    y_info = 94.0
+                    h_info = 102.0
+                    p.draw_rect(fitz.Rect(35.0, y_info, 560.0, y_info + h_info), color=(0.78, 0.82, 0.88), width=0.8, fill=(0.97, 0.98, 1.0))
+                    p.draw_line(fitz.Point(320.0, y_info), fitz.Point(320.0, y_info + h_info), color=(0.78, 0.82, 0.88), width=0.8)
 
-                # Left: Beneficiary / Client
-                c_name = client_data.get("company_name") or client_data.get("full_name") or client_data.get("display_name") or "Non spécifié"
-                doc_num = client_data.get("doc_number", "") or ""
-                doc_iss = client_data.get("doc_issuer", "") or ""
-                doc_id = f"{doc_num} ({doc_iss})".strip(" ()") if doc_num or doc_iss else "Non renseigné"
-                phone = client_data.get("phone", "") or "Non renseigné"
+                    # Left: Vendor / Commercial Info
+                    v_name = profile.get("installer_name") or profile.get("company_name") or ""
+                    v_act = profile.get("activity") or "VENTE ET INSTALLATION MATERIEL SENSIBLE"
+                    v_addr = profile.get("address") or profile.get("city") or ""
+                    v_tel = profile.get("phone") or ""
+                    v_rc = profile.get("rc") or ""
+                    v_nif = profile.get("nif") or ""
+                    v_nis = profile.get("nis") or ""
+                    v_ai = profile.get("ai") or ""
+                    v_rib = profile.get("rib") or ""
 
-                p.insert_textbox(fitz.Rect(40.0, y_info + 4.0, 292.0, y_info + 18.0),
-                                 shape_arabic("BÉNÉFICIAIRE / CLIENT (الزبون المستفيد):", base_dir='L'),
-                                 fontname=fname, fontsize=8.0, color=(0.15, 0.25, 0.45))
-                self._insert_box_text(p, fitz.Rect(40.0, y_info + 20.0, 292.0, y_info + 35.0),
-                                      shape_arabic(f"Nom/Entreprise: {c_name}", base_dir='L'), fname, max_size=8.5)
-                self._insert_box_text(p, fitz.Rect(40.0, y_info + 36.0, 292.0, y_info + 51.0),
-                                      shape_arabic(f"Pièce ID / RC: {doc_id}", base_dir='L'), fname, max_size=8.0)
-                self._insert_box_text(p, fitz.Rect(40.0, y_info + 52.0, 292.0, y_info + 68.0),
-                                      shape_arabic(f"Téléphone / Contact: {phone}", base_dir='L'), fname, max_size=8.0)
+                    self._insert_box_text(p, fitz.Rect(40.0, y_info + 3.0, 315.0, y_info + 16.0), v_name, fname, max_size=9.0, color=(0.12, 0.22, 0.42))
+                    self._insert_box_text(p, fitz.Rect(40.0, y_info + 16.0, 315.0, y_info + 28.0), v_act, fname, max_size=6.8, color=(0.25, 0.30, 0.38))
+                    self._insert_box_text(p, fitz.Rect(40.0, y_info + 28.0, 315.0, y_info + 40.0), v_addr, fname, max_size=7.0)
+                    self._insert_box_text(p, fitz.Rect(40.0, y_info + 40.0, 315.0, y_info + 52.0), f"N° Tél : {v_tel}", fname, max_size=7.0)
+                    self._insert_box_text(p, fitz.Rect(40.0, y_info + 52.0, 315.0, y_info + 64.0), f"N° RC : {v_rc}   |   N.A° : {v_ai}", fname, max_size=7.0)
+                    self._insert_box_text(p, fitz.Rect(40.0, y_info + 64.0, 315.0, y_info + 76.0), f"NIF : {v_nif}   |   NIS : {v_nis}", fname, max_size=7.0)
+                    self._insert_box_text(p, fitz.Rect(40.0, y_info + 76.0, 315.0, y_info + 98.0), f"RIB : {v_rib}", fname, max_size=6.8)
 
-                # Right: Installation Site
-                addr = client_data.get("address", "") or ""
-                city = client_data.get("city", "") or ""
-                site_addr = f"{addr}، {city}".strip("، ") if addr or city else "Non renseigné"
-                storage = client_data.get("storage_location") or client_data.get("company_hq") or site_addr
-                acc_ref = client_data.get("accreditation_ref") or "Non renseigné"
+                    # Right: Client Info
+                    c_name = client_data.get("company_name") or client_data.get("full_name") or client_data.get("display_name") or "Non spécifié"
+                    addr = (client_data.get("address") or "").strip()
+                    city = (client_data.get("city") or "").strip()
+                    site_addr = f"{addr}، {city}".strip("، ") if addr or city else "Non renseigné"
+                    phone = (client_data.get("phone") or "").strip()
 
-                p.insert_textbox(fitz.Rect(302.0, y_info + 4.0, 555.0, y_info + 18.0),
-                                 shape_arabic("SITE D'INSTALLATION (موقع التثبيت):", base_dir='L'),
-                                 fontname=fname, fontsize=8.0, color=(0.15, 0.25, 0.45))
-                self._insert_box_text(p, fitz.Rect(302.0, y_info + 20.0, 555.0, y_info + 35.0),
-                                      shape_arabic(f"Adresse Site: {site_addr}", base_dir='L'), fname, max_size=8.5)
-                self._insert_box_text(p, fitz.Rect(302.0, y_info + 36.0, 555.0, y_info + 51.0),
-                                      shape_arabic(f"Lieu de Stockage: {storage}", base_dir='L'), fname, max_size=8.0)
-                self._insert_box_text(p, fitz.Rect(302.0, y_info + 52.0, 555.0, y_info + 68.0),
-                                      shape_arabic(f"Réf. Autorisation: {acc_ref}", base_dir='L'), fname, max_size=8.0)
+                    p.insert_textbox(fitz.Rect(326.0, y_info + 4.0, 555.0, y_info + 18.0),
+                                     shape_arabic("A / CLIENT (الزبون):", base_dir='L'),
+                                     fontname=fname, fontsize=8.0, color=(0.15, 0.25, 0.45))
+                    p.insert_textbox(fitz.Rect(326.0, y_info + 20.0, 555.0, y_info + 54.0),
+                                     shape_arabic(c_name, base_dir='L'),
+                                     fontname=fname, fontsize=8.5, color=(0.08, 0.12, 0.20))
+                    self._insert_box_text(p, fitz.Rect(326.0, y_info + 56.0, 555.0, y_info + 72.0),
+                                          shape_arabic(f"Adresse : {site_addr}", base_dir='L'), fname, max_size=7.8)
+                    if phone:
+                        self._insert_box_text(p, fitz.Rect(326.0, y_info + 74.0, 555.0, y_info + 90.0),
+                                              shape_arabic(f"Téléphone : {phone}", base_dir='L'), fname, max_size=7.8)
+                else:
+                    # Legal Citations Box
+                    legal_text = "Établi en application du Décret exécutif n° 09-410 et de l'Arrêté interministériel du 23 août 2017 (J.O. n° 54) régissant les équipements sensibles de vidéosurveillance."
+                    p.draw_rect(fitz.Rect(33.0, 94.0, 562.0, 114.0), color=None, fill=(0.98, 0.98, 0.99))
+                    p.insert_textbox(fitz.Rect(36.0, 96.0, 559.0, 112.0), legal_text,
+                                     fontname=fname, fontsize=7.2, align=fitz.TEXT_ALIGN_CENTER, color=(0.30, 0.35, 0.40))
+
+                    # Client & Site Info Box (2 Columns)
+                    y_info = 118.0
+                    h_info = 76.0
+                    p.draw_rect(fitz.Rect(35.0, y_info, 560.0, y_info + h_info), color=(0.78, 0.82, 0.88), width=0.8, fill=(0.97, 0.98, 1.0))
+                    p.draw_line(fitz.Point(297.0, y_info), fitz.Point(297.0, y_info + h_info), color=(0.78, 0.82, 0.88), width=0.8)
+
+                    # Left: Beneficiary / Client
+                    c_name = client_data.get("company_name") or client_data.get("full_name") or client_data.get("display_name") or "Non spécifié"
+                    doc_num = client_data.get("doc_number", "") or ""
+                    doc_iss = client_data.get("doc_issuer", "") or ""
+                    doc_id = f"{doc_num} ({doc_iss})".strip(" ()") if doc_num or doc_iss else "Non renseigné"
+                    phone = client_data.get("phone", "") or "Non renseigné"
+
+                    p.insert_textbox(fitz.Rect(40.0, y_info + 4.0, 292.0, y_info + 18.0),
+                                     shape_arabic("BÉNÉFICIAIRE / CLIENT (الزبون المستفيد):", base_dir='L'),
+                                     fontname=fname, fontsize=8.0, color=(0.15, 0.25, 0.45))
+                    self._insert_box_text(p, fitz.Rect(40.0, y_info + 20.0, 292.0, y_info + 35.0),
+                                          shape_arabic(f"Nom/Entreprise: {c_name}", base_dir='L'), fname, max_size=8.5)
+                    self._insert_box_text(p, fitz.Rect(40.0, y_info + 36.0, 292.0, y_info + 51.0),
+                                          shape_arabic(f"Pièce ID / RC: {doc_id}", base_dir='L'), fname, max_size=8.0)
+                    self._insert_box_text(p, fitz.Rect(40.0, y_info + 52.0, 292.0, y_info + 68.0),
+                                          shape_arabic(f"Téléphone / Contact: {phone}", base_dir='L'), fname, max_size=8.0)
+
+                    # Right: Installation Site
+                    addr = client_data.get("address", "") or ""
+                    city = client_data.get("city", "") or ""
+                    site_addr = f"{addr}، {city}".strip("، ") if addr or city else "Non renseigné"
+                    storage = client_data.get("storage_location") or client_data.get("company_hq") or site_addr
+                    acc_ref = client_data.get("accreditation_ref") or "Non renseigné"
+
+                    p.insert_textbox(fitz.Rect(302.0, y_info + 4.0, 555.0, y_info + 18.0),
+                                     shape_arabic("SITE D'INSTALLATION (موقع التثبيت):", base_dir='L'),
+                                     fontname=fname, fontsize=8.0, color=(0.15, 0.25, 0.45))
+                    self._insert_box_text(p, fitz.Rect(302.0, y_info + 20.0, 555.0, y_info + 35.0),
+                                          shape_arabic(f"Adresse Site: {site_addr}", base_dir='L'), fname, max_size=8.5)
+                    self._insert_box_text(p, fitz.Rect(302.0, y_info + 36.0, 555.0, y_info + 51.0),
+                                          shape_arabic(f"Lieu de Stockage: {storage}", base_dir='L'), fname, max_size=8.0)
+                    self._insert_box_text(p, fitz.Rect(302.0, y_info + 52.0, 555.0, y_info + 68.0),
+                                          shape_arabic(f"Réf. Autorisation: {acc_ref}", base_dir='L'), fname, max_size=8.0)
 
                 y_tbl_start = 202.0
             else:
                 # Compact Continuation Header
                 p.draw_rect(fitz.Rect(33.0, 33.0, 562.0, 70.0), color=None, fill=(0.94, 0.96, 0.99))
-                p.insert_textbox(fitz.Rect(40.0, 38.0, 555.0, 54.0), "PROCÈS-VERBAL DE RÉCEPTION & DE LIVRAISON (SUITE)",
+                p.insert_textbox(fitz.Rect(40.0, 38.0, 555.0, 54.0), f"{title_fr} (SUITE)",
                                  fontname=fname, fontsize=10.0, align=fitz.TEXT_ALIGN_CENTER, color=(0.12, 0.22, 0.42))
                 p.insert_textbox(fitz.Rect(40.0, 53.0, 555.0, 67.0), f"Réf: {pv_ref}  |  Page {page_idx + 1} / {total_pages}",
                                  fontname=fname, fontsize=8.0, align=fitz.TEXT_ALIGN_CENTER, color=(0.35, 0.40, 0.48))
@@ -1173,6 +1312,9 @@ class PDFGenerator:
             elif "8" in dtype or "annex8" in dtype or "annexe8" in dtype:
                 title = "Annexe 8 - Engagement de Non-Connexion à Internet"
                 doc_bytes = self.generate_annex8(client_data, cameras_list, output_name=None)
+            elif "facture" in dtype or "serie" in dtype:
+                title = "Facture Numéro de Série"
+                doc_bytes = self.generate_facture_serials(client_data, cameras_list, output_path=None, return_bytes=True)
             elif "pv" in dtype or "pose" in dtype or "reception" in dtype:
                 title = "Procès-Verbal de Réception / Bordereau de Livraison"
                 doc_bytes = self.generate_pv_pose(client_data, cameras_list, output_path=None)
@@ -1265,6 +1407,235 @@ class PDFGenerator:
 
         return DossierResult(client_dir, p1, p5, pv_reception=p_pv, agreement=p_agree)
 
+    def generate_facture_serials(
+        self,
+        client: dict,
+        cameras: list[dict] = None,
+        output_path: str = None,
+        return_bytes: bool = False
+    ) -> str | bytes:
+        """
+        Generate 'Facture Numéro de Série' matching the clean commercial invoice template:
+        - Crisp outer frame, bold title, right-aligned date.
+        - 2-column Vendor (commercial info) & Client box.
+        - Compact gray-header serial table that fills each page cleanly (no wasted empty space).
+        - Total row + CACHET & SIGNATURE on the left only (no client signature box).
+        """
+        cameras_list = list(cameras) if cameras else []
+        client_data = self._prepare_client_data(client)
+        profile = getattr(self, "installer_profile", {}) or {}
+        today_str = date.today().strftime("%d/%m/%Y")
+
+        doc = fitz.open()
+
+        # Group cameras by (model_name, equipment_designation) -> 1 merged row per distinct model
+        grouped = []
+        group_map = {}
+        for cam in cameras_list:
+            key = (
+                (cam.get("model_name") or "").strip(),
+                (cam.get("equipment_designation") or "كاميرات مراقبة داخلية").strip(),
+            )
+            if key not in group_map:
+                entry = {"model_name": key[0], "equipment_designation": key[1], "serials": []}
+                group_map[key] = entry
+                grouped.append(entry)
+            sn = (cam.get("serial_number") or "").strip()
+            if sn:
+                group_map[key]["serials"].append(sn)
+
+        col_x = [38.0, 68.0, 215.0, 365.0, 505.0, 557.0]
+        headers = ["N°", "Désignation", "Modèle", "N° Série", "Qté"]
+
+        # Dynamic line height for serials inside merged cells
+        total_serials = sum(max(1, len(g["serials"])) for g in grouped) or 1
+        single_page_avail = 686.0 - 214.0  # 472.0 pt
+        min_line_h = 11.5
+        max_line_h = 20.0
+
+        if total_serials * min_line_h <= single_page_avail:
+            sn_line_h = min(max_line_h, max(min_line_h, (single_page_avail - 8.0 * len(grouped)) / total_serials))
+            pages_groups = [grouped]
+        else:
+            sn_line_h = 13.5
+            max_sn_p1 = int((796.0 - 214.0) // sn_line_h)
+            max_sn_cont = int((796.0 - 76.0) // sn_line_h)
+            pages_groups = []
+            cur_pg = []
+            cur_cnt = 0
+            cap = max_sn_p1
+            for grp in grouped:
+                sns = grp["serials"] or [""]
+                for start in range(0, len(sns), cap):
+                    sl = sns[start:start + cap]
+                    if cur_pg and cur_cnt + len(sl) > cap:
+                        pages_groups.append(cur_pg)
+                        cur_pg = []
+                        cur_cnt = 0
+                        cap = max_sn_cont
+                    cur_pg.append({**grp, "serials": sl, "total_qty": len(sns)})
+                    cur_cnt += len(sl)
+            if cur_pg or not pages_groups:
+                pages_groups.append(cur_pg)
+
+        sn_font = round(min(9.2, max(6.5, sn_line_h * 0.62)), 2)
+        cell_font = round(min(9.5, max(7.5, sn_font + 0.8)), 2)
+        total_pages = len(pages_groups)
+
+        grp_counter = 0
+        for page_idx, page_groups in enumerate(pages_groups):
+            p = doc.new_page(width=595.0, height=842.0)
+            fname = "helv"
+            if self.font_path and os.path.exists(self.font_path):
+                try:
+                    p.insert_font(fontname="f0", fontfile=self.font_path)
+                    fname = "f0"
+                except Exception:
+                    fname = "helv"
+
+            # Outer invoice frame (matching uploaded template)
+            p.draw_rect(fitz.Rect(28.0, 28.0, 567.0, 814.0), color=(0.15, 0.15, 0.15), width=1.0)
+
+            if page_idx == 0:
+                # Title & Date
+                p.insert_textbox(fitz.Rect(38.0, 36.0, 557.0, 60.0), "Facture Numéro de Série",
+                                 fontname=fname, fontsize=15.0, align=fitz.TEXT_ALIGN_CENTER, color=(0.05, 0.05, 0.05))
+                p.insert_textbox(fitz.Rect(380.0, 62.0, 555.0, 76.0), f"Date : {today_str}",
+                                 fontname=fname, fontsize=8.5, align=fitz.TEXT_ALIGN_RIGHT, color=(0.1, 0.1, 0.1))
+
+                # 2-Column Vendor & Client Box
+                y_box = 78.0
+                h_box = 108.0
+                p.draw_rect(fitz.Rect(38.0, y_box, 557.0, y_box + h_box), color=(0.15, 0.15, 0.15), width=0.8)
+                p.draw_line(fitz.Point(318.0, y_box), fitz.Point(318.0, y_box + h_box), color=(0.15, 0.15, 0.15), width=0.8)
+
+                v_name = profile.get("installer_name") or profile.get("company_name") or "BENREKIA MISSOUM"
+                v_addr = profile.get("address") or "Rue Ghaida Benyoucef Khemis Miliana"
+                v_tel = profile.get("phone") or "0781044943 / 0663537681"
+                v_rc = profile.get("rc") or "44/00-3872005A24"
+                v_nif = profile.get("nif") or "199309010172334"
+                v_nis = profile.get("nis") or "19309010172317604400"
+                v_ai = profile.get("ai") or "44 040 003 665"
+                v_rib = profile.get("rib") or "01100511700177518753 CNEP BANQUE KHEMIS MILIANA 511"
+
+                lines_left = [
+                    (v_name, 8.8),
+                    ("VENTE DE MATERIEL INFORMATIQUE", 7.0),
+                    ("VENTE ET INSTALLATION MATERIEL SENSIBLE", 7.0),
+                    (v_addr, 7.0),
+                    (f"N° TELEPHONE : {v_tel}", 7.0),
+                    (f"N° RC : {v_rc}", 7.0),
+                    (f"NIF : {v_nif}   |   NIS : {v_nis}", 6.8),
+                    (f"N.A° : {v_ai}", 7.0),
+                    (f"RIB : {v_rib}", 6.6),
+                ]
+                ly = y_box + 3.0
+                for txt, fsz in lines_left:
+                    self._insert_box_text(p, fitz.Rect(42.0, ly, 314.0, ly + 11.5), txt, fname, max_size=fsz, color=(0.05, 0.05, 0.05))
+                    ly += 11.2
+
+                # Right: Client Box
+                c_name = client_data.get("company_name") or client_data.get("full_name") or client_data.get("display_name") or ""
+                addr = (client_data.get("address") or "").strip()
+                city = (client_data.get("city") or "").strip()
+                site_addr = addr if (city and city in addr) else (f"{addr}، {city}".strip("، ") if addr or city else "")
+                phone = (client_data.get("phone") or "").strip()
+
+                p.insert_textbox(fitz.Rect(324.0, y_box + 6.0, 553.0, y_box + 48.0),
+                                 shape_arabic(f"A : {c_name}", base_dir='L'),
+                                 fontname=fname, fontsize=8.5, color=(0.05, 0.05, 0.05))
+                p.insert_textbox(fitz.Rect(324.0, y_box + 52.0, 553.0, y_box + 74.0),
+                                 shape_arabic(f"Adresse : {site_addr}", base_dir='L'),
+                                 fontname=fname, fontsize=8.0, color=(0.05, 0.05, 0.05))
+                p.insert_textbox(fitz.Rect(324.0, y_box + 76.0, 553.0, y_box + 94.0),
+                                 f"Téléphone : {phone}",
+                                 fontname=fname, fontsize=8.0, color=(0.05, 0.05, 0.05))
+
+                y_tbl = y_box + h_box + 10.0
+            else:
+                p.insert_textbox(fitz.Rect(38.0, 36.0, 557.0, 54.0), f"Facture Numéro de Série (Suite) - Page {page_idx + 1}/{total_pages}",
+                                 fontname=fname, fontsize=10.5, align=fitz.TEXT_ALIGN_CENTER, color=(0.05, 0.05, 0.05))
+                y_tbl = 58.0
+
+            # Gray Table Header (5-column structure kept intact)
+            p.draw_rect(fitz.Rect(col_x[0], y_tbl, col_x[-1], y_tbl + 18.0), color=(0.15, 0.15, 0.15), fill=(0.82, 0.82, 0.82), width=0.8)
+            for idx_h, h_text in enumerate(headers):
+                if idx_h > 0:
+                    p.draw_line(fitz.Point(col_x[idx_h], y_tbl), fitz.Point(col_x[idx_h], y_tbl + 18.0), color=(0.15, 0.15, 0.15), width=0.6)
+                p.insert_textbox(fitz.Rect(col_x[idx_h] + 2.0, y_tbl + 3.0, col_x[idx_h + 1] - 2.0, y_tbl + 16.0),
+                                 h_text, fontname=fname, fontsize=8.0, align=fitz.TEXT_ALIGN_CENTER, color=(0.05, 0.05, 0.05))
+
+            # Merged Rows: 1 row per distinct camera model (horizontal line ONLY between models)
+            curr_y = y_tbl + 18.0
+            for grp in page_groups:
+                grp_counter += 1
+                sns = grp["serials"]
+                n_sn = max(1, len(sns))
+                grp_h = max(24.0, (n_sn * sn_line_h) + 8.0)
+
+                p.draw_rect(fitz.Rect(col_x[0], curr_y, col_x[-1], curr_y + grp_h), color=(0.25, 0.25, 0.25), width=0.7)
+                for cx in col_x[1:-1]:
+                    p.draw_line(fitz.Point(cx, curr_y), fitz.Point(cx, curr_y + grp_h), color=(0.25, 0.25, 0.25), width=0.7)
+
+                mid_y = curr_y + (grp_h / 2.0)
+                band_y0 = max(curr_y + 2.0, mid_y - 8.0)
+                band_y1 = min(curr_y + grp_h - 2.0, mid_y + 8.0)
+
+                c_desig = grp["equipment_designation"]
+                c_mod = grp["model_name"]
+                c_qty = str(grp.get("total_qty") or len(sns) or 1)
+
+                self._insert_box_text(p, fitz.Rect(col_x[0] + 1.0, band_y0, col_x[1] - 1.0, band_y1),
+                                      f"{grp_counter:03d}", fname, max_size=cell_font, min_size=6.5, align=fitz.TEXT_ALIGN_CENTER)
+                self._insert_box_text(p, fitz.Rect(col_x[1] + 2.0, band_y0, col_x[2] - 2.0, band_y1),
+                                      shape_arabic(c_desig), fname, max_size=cell_font, min_size=6.5, align=fitz.TEXT_ALIGN_CENTER)
+                self._insert_box_text(p, fitz.Rect(col_x[2] + 2.0, band_y0, col_x[3] - 2.0, band_y1),
+                                      shape_arabic(c_mod, base_dir='L'), fname, max_size=cell_font, min_size=6.5, align=fitz.TEXT_ALIGN_CENTER)
+
+                # Merged N° Série cell: stack all serial numbers cleanly inside
+                sn_start_y = curr_y + max(4.0, (grp_h - (n_sn * sn_line_h)) / 2.0)
+                for s_i, sn in enumerate(sns):
+                    sy = sn_start_y + (s_i * sn_line_h)
+                    self._insert_box_text(p, fitz.Rect(col_x[3] + 2.0, sy, col_x[4] - 2.0, sy + sn_line_h + 1.0),
+                                          sn, fname, max_size=sn_font, min_size=5.2, align=fitz.TEXT_ALIGN_CENTER, color=(0.05, 0.05, 0.05))
+
+                self._insert_box_text(p, fitz.Rect(col_x[4] + 1.0, band_y0, col_x[5] - 1.0, band_y1),
+                                      c_qty, fname, max_size=cell_font + 0.5, min_size=7.0, align=fitz.TEXT_ALIGN_CENTER)
+                curr_y += grp_h
+
+            # Final Page: Total Row + Cachet & Signature ONLY (no client signature)
+            if page_idx == total_pages - 1:
+                p.draw_rect(fitz.Rect(col_x[0], curr_y, col_x[-1], curr_y + 18.0), color=(0.15, 0.15, 0.15), fill=(0.93, 0.93, 0.93), width=0.8)
+                p.insert_textbox(fitz.Rect(col_x[0] + 6.0, curr_y + 3.0, col_x[4] - 6.0, curr_y + 16.0),
+                                 "TOTAL ÉQUIPEMENTS", fontname=fname, fontsize=8.0, align=fitz.TEXT_ALIGN_RIGHT, color=(0.05, 0.05, 0.05))
+                p.insert_textbox(fitz.Rect(col_x[4], curr_y + 3.0, col_x[5], curr_y + 16.0),
+                                 str(len(cameras_list)), fontname=fname, fontsize=8.5, align=fitz.TEXT_ALIGN_CENTER, color=(0.05, 0.05, 0.05))
+
+                y_sig = curr_y + 26.0
+                p.insert_textbox(fitz.Rect(42.0, y_sig, 220.0, y_sig + 14.0), "CACHET & SIGNATURE",
+                                 fontname=fname, fontsize=8.5, color=(0.05, 0.05, 0.05))
+                p.draw_line(fitz.Point(42.0, y_sig + 13.0), fitz.Point(145.0, y_sig + 13.0), color=(0.05, 0.05, 0.05), width=0.6)
+                self._stamp_installer_seal_and_signature(
+                    p,
+                    seal_rect=fitz.Rect(45.0, y_sig + 16.0, 145.0, y_sig + 86.0),
+                    sig_rect=fitz.Rect(145.0, y_sig + 22.0, 235.0, y_sig + 80.0)
+                )
+
+            if total_pages > 1:
+                p.insert_textbox(fitz.Rect(38.0, 800.0, 557.0, 812.0), f"Page {page_idx + 1} / {total_pages}",
+                                 fontname=fname, fontsize=7.0, align=fitz.TEXT_ALIGN_CENTER, color=(0.35, 0.35, 0.35))
+
+        if output_path:
+            out_path = os.path.abspath(output_path)
+            os.makedirs(os.path.dirname(out_path), exist_ok=True)
+            doc.save(out_path, deflate=True, garbage=4)
+            pdf_bytes = doc.tobytes(deflate=True, garbage=4)
+            doc.close()
+            return pdf_bytes if return_bytes else out_path
+        pdf_bytes = doc.tobytes(deflate=True, garbage=4)
+        doc.close()
+        return pdf_bytes
+
     def generate_second_dossier(
         self,
         client_data: dict,
@@ -1290,11 +1661,11 @@ class PDFGenerator:
 
         p3 = os.path.join(client_dir, "annex3.pdf")
         p8 = os.path.join(client_dir, "annex8.pdf")
-        p_pv = os.path.join(client_dir, "pv_reception.pdf")
+        p_pv = os.path.join(client_dir, "facture numero de serie.pdf")
 
         self.generate_annex3(client, purchases_list, output_name=p3)
         self.generate_annex8(client, purchases_list, output_name=p8)
-        self.generate_pv_pose(client, purchases_list, output_path=p_pv)
+        self.generate_facture_serials(client, purchases_list, output_path=p_pv)
 
         return {
             "success": True,
@@ -1304,7 +1675,7 @@ class PDFGenerator:
             "annex3": p3,
             "annex8": p8,
             "pv_reception": p_pv,
-            "files": ["annex3.pdf", "annex8.pdf", "pv_reception.pdf"],
+            "files": ["annex3.pdf", "annex8.pdf", "facture numero de serie.pdf"],
             "client_name": client.get("full_name") or client.get("company_name")
         }
 
