@@ -333,7 +333,21 @@ const TRANSLATIONS = {
         btn_choose_seal: "Choisir Cachet (Image)",
         onb_dossier_hint: "Sous-dossiers automatiques créés pour chaque client : <Client>/1er dossier/ et <Client>/2eme dossier/.",
         btn_prev: "Précédent",
-        btn_next: "Suivant"
+        btn_next: "Suivant",
+        add_equipment_btn: "Ajouter",
+        add_equipment_title: "Ajouter des Équipements au Client",
+        edit_equipment_title: "Modifier Équipement & Numéros de Série",
+        direct_model_label: "Modèle de Caméra * (tapez ou choisissez)",
+        direct_qty_label: "Quantité *",
+        direct_serials_label: "Numéros de Série (optionnel — un par ligne)",
+        direct_serials_helper: "Optionnel pour le 1er Dossier. Vous pourrez ajouter ou modifier les numéros de série plus tard pour le 2ème Dossier.",
+        reg_details_optional: "Détails réglementaires (optionnel — valeurs par défaut pré-remplies)",
+        qty_col: "Qté",
+        no_serials_yet: "Sans n° série",
+        equipment_saved: "Équipement enregistré avec succès.",
+        equipment_updated: "Équipement mis à jour avec succès.",
+        equipment_deleted: "Équipement supprimé.",
+        confirm_delete_equipment: "Voulez-vous vraiment supprimer cet équipement ?"
     },
     ar: {
         nav_inventory: "المخزون",
@@ -663,7 +677,21 @@ const TRANSLATIONS = {
         btn_choose_seal: "اختيار الختم (صورة)",
         onb_dossier_hint: "يتم إنشاء مجلدات فرعية لكل عميل تلقائياً: <العميل>/1er dossier/ و <العميل>/2eme dossier/.",
         btn_prev: "السابق",
-        btn_next: "التالي"
+        btn_next: "التالي",
+        add_equipment_btn: "إضافة",
+        add_equipment_title: "إضافة معدات للعميل",
+        edit_equipment_title: "تعديل المعدات والأرقام التسلسلية",
+        direct_model_label: "طراز الكاميرا * (اكتب أو اختر)",
+        direct_qty_label: "الكمية *",
+        direct_serials_label: "الأرقام التسلسلية (اختياري - رقم واحد في كل سطر)",
+        direct_serials_helper: "اختياري للملف الأول. يمكنك إضافة أو تعديل الأرقام التسلسلية لاحقاً للملف الثاني.",
+        reg_details_optional: "التفاصيل التنظيمية (اختياري - القيم الافتراضية معبأة مسبقاً)",
+        qty_col: "الكمية",
+        no_serials_yet: "بدون رقم تسلسلي",
+        equipment_saved: "تم حفظ المعدات بنجاح.",
+        equipment_updated: "تم تحديث المعدات بنجاح.",
+        equipment_deleted: "تم حذف المعدات.",
+        confirm_delete_equipment: "هل أنت متأكد أنك تريد حذف هذه المعدات؟"
     }
 };
 
@@ -1743,6 +1771,7 @@ function populateModelSelects() {
     const scanSelect = document.getElementById("scanModelSelect");
     const filterSelect = document.getElementById("filterModelSelect");
     const assignSelect = document.getElementById("assignModelSelect");
+    const modelsDatalist = document.getElementById("cameraModelsDatalist");
 
     const currentScanVal = scanSelect ? scanSelect.value : "";
     const currentFilterVal = filterSelect ? filterSelect.value : "";
@@ -1750,6 +1779,7 @@ function populateModelSelects() {
     if (scanSelect) scanSelect.innerHTML = `<option value="">${t('select_model_placeholder')}</option>`;
     if (filterSelect) filterSelect.innerHTML = `<option value="">Tous les modèles</option>`;
     if (assignSelect) assignSelect.innerHTML = "";
+    if (modelsDatalist) modelsDatalist.innerHTML = "";
 
     cameraModels.forEach(m => {
         const inStockText = (m.in_stock_count || 0) > 0 ? `[${m.in_stock_count} en stock]` : `[0 en stock]`;
@@ -1759,6 +1789,11 @@ function populateModelSelects() {
         if (scanSelect) scanSelect.innerHTML += scanOpt;
         if (filterSelect) filterSelect.innerHTML += filterOpt;
         if (assignSelect) assignSelect.innerHTML += assignOpt;
+        if (modelsDatalist) {
+            const opt = document.createElement("option");
+            opt.value = m.model_name;
+            modelsDatalist.appendChild(opt);
+        }
     });
 
     if (currentScanVal && scanSelect) scanSelect.value = currentScanVal;
@@ -2239,7 +2274,8 @@ async function handleDeleteSelectedClient() {
     }
 }
 
-let isEquipmentTrayExpanded = false;
+let isEquipmentTrayExpanded = true;
+let currentClientEquipmentItems = [];
 
 function toggleClientEquipmentTray() {
     const body = document.getElementById("clientEquipmentBody");
@@ -2259,11 +2295,21 @@ function hideClientEquipmentTray() {
     if (tray) tray.style.display = "none";
     if (body) body.style.display = "none";
     if (chevron) chevron.style.transform = "rotate(0deg)";
-    isEquipmentTrayExpanded = false;
+    currentClientEquipmentItems = [];
+}
+
+function _escapeHtml(str) {
+    return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
 }
 
 async function loadClientEquipment(clientId) {
     const tray = document.getElementById("clientEquipmentTray");
+    const body = document.getElementById("clientEquipmentBody");
+    const chevron = document.getElementById("clientEquipmentChevron");
     const tbody = document.querySelector("#clientEquipmentTable tbody");
     const badge = document.getElementById("clientEquipmentCountBadge");
     if (!tray || !tbody) return;
@@ -2274,33 +2320,76 @@ async function loadClientEquipment(clientId) {
     }
 
     tray.style.display = "block";
-    tbody.innerHTML = `<tr class="empty-row"><td colspan="3">Chargement...</td></tr>`;
+    if (body) body.style.display = isEquipmentTrayExpanded ? "block" : "none";
+    if (chevron) chevron.style.transform = isEquipmentTrayExpanded ? "rotate(180deg)" : "rotate(0deg)";
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="4">Chargement...</td></tr>`;
 
     try {
         const res = await window.pywebview.api.get_client(clientId);
         if (res && res.success) {
+            const cameras = res.cameras || [];
+            const equipmentItems = res.equipment_items || [];
+            currentClientEquipmentItems = equipmentItems;
+            const stockCameras = cameras.filter(c => c.serial_id != null);
+
             if (badge) {
                 badge.textContent = cameras.length;
                 badge.className = "badge " + (cameras.length > 0 ? "badge-success" : "");
             }
-            if (cameras.length === 0) {
-                tbody.innerHTML = `<tr class="empty-row"><td colspan="3">${t('no_equipment_assigned')}</td></tr>`;
+
+            if (equipmentItems.length === 0 && stockCameras.length === 0) {
+                tbody.innerHTML = `<tr class="empty-row"><td colspan="4">${t('no_equipment_assigned')}</td></tr>`;
             } else {
                 tbody.innerHTML = "";
-                cameras.forEach(cam => {
+                equipmentItems.forEach(item => {
                     const tr = document.createElement("tr");
-                    const dateStr = cam.assigned_at ? cam.assigned_at.split(" ")[0] : "—";
+                    const sns = item.serial_numbers || [];
+                    const qty = item.quantity || 1;
+                    let serialCellHtml = "";
+                    if (sns.length === 0) {
+                        serialCellHtml = `<span class="badge" style="background: #f1f5f9; color: #64748b; font-weight: 600;">${t('no_serials_yet')}</span>`;
+                    } else {
+                        const preview = sns.slice(0, 2).map(_escapeHtml).join(", ") + (sns.length > 2 ? ` (+${sns.length - 2})` : "");
+                        const snBadgeClass = sns.length >= qty ? "badge-success" : "badge-warning";
+                        serialCellHtml = `
+                            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+                                <span class="badge ${snBadgeClass}" style="font-size: 11px;">${sns.length}/${qty}</span>
+                                <span style="font-family: var(--font-mono); font-size: 11.5px; color: var(--color-accent-primary); font-weight: 600;">${preview}</span>
+                            </div>
+                        `;
+                    }
                     tr.innerHTML = `
-                        <td style="font-family: var(--font-mono); font-weight: 700; color: var(--color-accent-primary);">${cam.serial_number}</td>
-                        <td style="font-weight: 600;">${cam.model_name || '—'}</td>
-                        <td style="font-family: var(--font-mono); font-size: 12px; color: var(--color-text-secondary);">${dateStr}</td>
+                        <td>
+                            <div style="font-weight: 700; color: var(--color-text-primary);">${_escapeHtml(item.model_name)}</div>
+                            ${item.equipment_designation ? `<div style="font-size: 11px; color: var(--color-text-muted);">${_escapeHtml(item.equipment_designation)}</div>` : ''}
+                        </td>
+                        <td style="text-align: center;"><span class="badge badge-info" style="font-family: var(--font-mono); font-weight: 700;">${qty}</span></td>
+                        <td>${serialCellHtml}</td>
+                        <td style="text-align: center;">
+                            <div style="display: flex; gap: 4px; justify-content: center;">
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="openEditClientEquipmentModal(${item.id})" title="${t('edit_equipment_title')}">✏️</button>
+                                <button type="button" class="btn btn-danger btn-sm" onclick="handleDeleteClientEquipment(${item.id})" title="${t('delete_selected')}">✕</button>
+                            </div>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+
+                // Also display any legacy stock-assigned serials cleanly
+                stockCameras.forEach(cam => {
+                    const tr = document.createElement("tr");
+                    tr.innerHTML = `
+                        <td style="font-weight: 600;">${_escapeHtml(cam.model_name || '—')}</td>
+                        <td style="text-align: center;"><span class="badge">1</span></td>
+                        <td style="font-family: var(--font-mono); font-weight: 700; color: var(--color-accent-primary);">${_escapeHtml(cam.serial_number)}</td>
+                        <td style="text-align: center;"><span class="badge" style="font-size: 10.5px;">Stock</span></td>
                     `;
                     tbody.appendChild(tr);
                 });
             }
         }
     } catch (e) {
-        tbody.innerHTML = `<tr class="empty-row"><td colspan="3">${e.toString()}</td></tr>`;
+        tbody.innerHTML = `<tr class="empty-row"><td colspan="4">${_escapeHtml(e.toString())}</td></tr>`;
     }
 }
 
@@ -2519,205 +2608,176 @@ async function handleClientSubmit(e) {
     }
 }
 
-// --- Assign Cameras Modal Flow ---
+// --- Direct Client Equipment Modal Flow (No Stock Required) ---
+function parseDirectSerials(rawText) {
+    if (!rawText) return [];
+    const seen = new Set();
+    const out = [];
+    rawText.split(/[\r\n,;]+/).forEach(part => {
+        const clean = part.trim();
+        if (clean && !seen.has(clean)) {
+            seen.add(clean);
+            out.push(clean);
+        }
+    });
+    return out;
+}
+
+function updateDirectSerialsHint() {
+    const qtyEl = document.getElementById("ce_quantity");
+    const snEl = document.getElementById("ce_serials");
+    const badge = document.getElementById("ce_serials_count_hint");
+    if (!badge || !snEl) return;
+
+    const sns = parseDirectSerials(snEl.value);
+    let qty = parseInt(qtyEl ? qtyEl.value : "1", 10) || 1;
+    if (sns.length > qty && qtyEl) {
+        qty = sns.length;
+        qtyEl.value = qty;
+    }
+    badge.textContent = `${sns.length} / ${qty}`;
+    badge.className = "badge " + (sns.length === 0 ? "" : (sns.length >= qty ? "badge-success" : "badge-warning"));
+}
+
+function handleDirectModelInput() {
+    const nameEl = document.getElementById("ce_model_name");
+    if (!nameEl) return;
+    const typed = nameEl.value.trim().toLowerCase();
+    if (!typed) return;
+    const match = cameraModels.find(m => (m.model_name || "").trim().toLowerCase() === typed);
+    if (match) {
+        const desigEl = document.getElementById("ce_designation");
+        const natureEl = document.getElementById("ce_nature");
+        const catEl = document.getElementById("ce_category");
+        const subEl = document.getElementById("ce_subcategory");
+        if (desigEl && match.equipment_designation) desigEl.value = match.equipment_designation;
+        if (natureEl && match.equipment_nature) natureEl.value = match.equipment_nature;
+        if (catEl && match.category) catEl.value = match.category;
+        if (subEl && match.sub_category) subEl.value = match.sub_category;
+    }
+}
+
 async function openAssignModal() {
     if (!selectedClientId) return;
     const client = clientsList.find(c => c.id === selectedClientId);
-    const clientName = client.full_name || client.company_name || `Client #${client.id}`;
-    document.getElementById("assignClientInfo").textContent = 
-        `Client: ${clientName} (ID: ${client.id})`;
+    const clientName = client ? (client.full_name || client.company_name || `Client #${client.id}`) : `Client #${selectedClientId}`;
+    document.getElementById("assignClientInfo").textContent = `Client: ${clientName} (ID: ${selectedClientId})`;
 
-    const feedback = document.getElementById("assignScanFeedback");
-    if (feedback) feedback.style.display = "none";
+    const titleEl = document.getElementById("assignModalTitle");
+    if (titleEl) titleEl.textContent = t("add_equipment_title");
 
-    const scanInp = document.getElementById("assignBarcodeScannerInput");
-    if (scanInp) scanInp.value = "";
+    document.getElementById("ce_edit_id").value = "";
+    document.getElementById("ce_model_name").value = "";
+    document.getElementById("ce_quantity").value = "1";
+    document.getElementById("ce_designation").value = "كاميرا مراقبة";
+    document.getElementById("ce_nature").value = "";
+    document.getElementById("ce_category").value = "القسم أ";
+    document.getElementById("ce_subcategory").value = "الفرع 1";
+    document.getElementById("ce_serials").value = "";
+    const detailsEl = document.getElementById("ce_reg_details");
+    if (detailsEl) detailsEl.open = false;
 
-    loadAvailableSerialsForAssign();
+    updateDirectSerialsHint();
     openModal("assignModal");
 
     setTimeout(() => {
-        if (scanInp) scanInp.focus();
-    }, 180);
+        const inp = document.getElementById("ce_model_name");
+        if (inp) inp.focus();
+    }, 150);
 }
 
-function handleScanToClientSubmit() {
-    const inp = document.getElementById("assignBarcodeScannerInput");
-    if (!inp) return;
-    const val = inp.value.trim().toUpperCase();
-    if (!val) return;
-    handleScanToClient(val);
+function openEditClientEquipmentModal(equipmentId) {
+    if (!selectedClientId) return;
+    const item = currentClientEquipmentItems.find(i => i.id === equipmentId);
+    if (!item) return;
+
+    const client = clientsList.find(c => c.id === selectedClientId);
+    const clientName = client ? (client.full_name || client.company_name || `Client #${client.id}`) : `Client #${selectedClientId}`;
+    document.getElementById("assignClientInfo").textContent = `Client: ${clientName} (ID: ${selectedClientId})`;
+
+    const titleEl = document.getElementById("assignModalTitle");
+    if (titleEl) titleEl.textContent = t("edit_equipment_title");
+
+    document.getElementById("ce_edit_id").value = item.id;
+    document.getElementById("ce_model_name").value = item.model_name || "";
+    document.getElementById("ce_quantity").value = item.quantity || 1;
+    document.getElementById("ce_designation").value = item.equipment_designation || "كاميرا مراقبة";
+    document.getElementById("ce_nature").value = item.equipment_nature || "";
+    document.getElementById("ce_category").value = item.category || "القسم أ";
+    document.getElementById("ce_subcategory").value = item.sub_category || "الفرع 1";
+    document.getElementById("ce_serials").value = (item.serial_numbers || []).join("\n");
+
+    const detailsEl = document.getElementById("ce_reg_details");
+    if (detailsEl) detailsEl.open = false;
+
+    updateDirectSerialsHint();
+    openModal("assignModal");
+
+    setTimeout(() => {
+        const snInp = document.getElementById("ce_serials");
+        if (snInp) snInp.focus();
+    }, 150);
 }
 
-async function handleScanToClient(barcode) {
-    const inp = document.getElementById("assignBarcodeScannerInput");
-    const feedback = document.getElementById("assignScanFeedback");
+async function submitDirectEquipment(e) {
+    e.preventDefault();
     if (!selectedClientId) return;
 
-    try {
-        const res = await window.pywebview.api.assign_camera_by_serial_number(selectedClientId, barcode);
-        if (res.success) {
-            playScannerBeep("success");
-            if (inp) {
-                inp.value = "";
-                inp.classList.add("scan-input-success");
-                setTimeout(() => inp.classList.remove("scan-input-success"), 300);
-            }
-            if (feedback) {
-                feedback.style.display = "block";
-                feedback.style.backgroundColor = "var(--color-success-bg)";
-                feedback.style.color = "var(--color-success)";
-                feedback.style.border = "1.5px solid var(--color-success-border)";
-                feedback.textContent = `✓ ${res.message || 'Caméra assignée avec succès !'}`;
-            }
-            showToast(res.message || "Caméra assignée avec succès !", "success");
-            loadAvailableSerialsForAssign();
-            loadClientsTable();
-            loadInventoryTable();
-            loadModels();
-            loadDashboard();
-            if (selectedClientId) {
-                loadClientEquipment(selectedClientId);
-            }
-        } else {
-            playScannerBeep("error");
-            if (inp) {
-                inp.classList.add("scan-input-error");
-                setTimeout(() => inp.classList.remove("scan-input-error"), 400);
-                inp.select();
-            }
-            if (feedback) {
-                feedback.style.display = "block";
-                feedback.style.backgroundColor = "var(--color-danger-bg)";
-                feedback.style.color = "var(--color-danger)";
-                feedback.style.border = "1.5px solid var(--color-danger-border)";
-                feedback.textContent = `✕ ${res.message || res.error || 'Erreur d\'assignation'}`;
-            }
-            showToast(res.message || res.error || "Erreur d'assignation", "error");
-        }
-    } catch (err) {
-        playScannerBeep("error");
-        showToast(err.toString(), "error");
-    }
-}
+    const editId = document.getElementById("ce_edit_id").value.trim();
+    const modelName = document.getElementById("ce_model_name").value.trim();
+    const quantity = parseInt(document.getElementById("ce_quantity").value, 10) || 1;
+    const serialNumbers = parseDirectSerials(document.getElementById("ce_serials").value);
+    const payload = {
+        model_name: modelName,
+        quantity: Math.max(quantity, serialNumbers.length || 1),
+        serial_numbers: serialNumbers,
+        equipment_designation: document.getElementById("ce_designation").value.trim() || "كاميرا مراقبة",
+        equipment_nature: document.getElementById("ce_nature").value.trim(),
+        category: document.getElementById("ce_category").value.trim() || "القسم أ",
+        sub_category: document.getElementById("ce_subcategory").value.trim() || "الفرع 1",
+    };
 
-function handleAutoPickCheckboxes() {
-    const qtyInput = document.getElementById("assignQtyInput");
-    const qty = parseInt(qtyInput ? qtyInput.value : 1, 10) || 1;
-    const checkboxes = Array.from(document.querySelectorAll(".assign-checkbox"));
-
-    if (checkboxes.length === 0) {
-        showToast(currentLang === 'ar' ? "لا توجد كاميرات في المخزن لهذا الطراز" : "Aucune caméra en stock pour ce modèle", "error");
+    if (!modelName) {
+        showToast(t("direct_model_label"), "error");
         return;
     }
 
-    checkboxes.forEach((cb, idx) => {
-        cb.checked = (idx < qty);
-    });
-
-    const checkedCount = Math.min(qty, checkboxes.length);
-    showToast(
-        currentLang === 'ar' 
-            ? `تم تحديد ${checkedCount} كاميرا عشوائياً` 
-            : `${checkedCount} caméra(s) sélectionnée(s) au hasard. Cliquez sur 'Confirmer' pour valider.`, 
-        "info"
-    );
-}
-
-async function handleDirectAssignNByModel() {
-    if (!selectedClientId) return;
-    const modelSelect = document.getElementById("assignModelSelect");
-    const modelId = modelSelect ? parseInt(modelSelect.value, 10) : null;
-    const qtyInput = document.getElementById("assignQtyInput");
-    const qty = parseInt(qtyInput ? qtyInput.value : 1, 10) || 1;
-
-    if (!modelId) {
-        showToast(t("select_model_placeholder"), "error");
-        return;
-    }
+    const btn = document.getElementById("btnSubmitDirectEquipment");
+    if (btn) btn.disabled = true;
 
     try {
-        const res = await window.pywebview.api.assign_n_cameras_by_model(selectedClientId, modelId, qty);
-        if (res.success) {
-            playScannerBeep("success");
-            showToast(res.message || t("auto_assigned_success").replace("{count}", res.assigned_count).replace("{model}", res.model_name), "success");
-            loadAvailableSerialsForAssign();
-            loadClientsTable();
-            loadInventoryTable();
-            loadModels();
-            loadDashboard();
-            if (selectedClientId) {
-                loadClientEquipment(selectedClientId);
-            }
-        } else {
-            playScannerBeep("error");
-            showToast(res.message || res.error || "Stock insuffisant", "error");
-        }
-    } catch (err) {
-        showToast(err.toString(), "error");
-    }
-}
+        const res = editId
+            ? await window.pywebview.api.update_client_equipment(parseInt(editId, 10), payload)
+            : await window.pywebview.api.add_client_equipment(selectedClientId, payload);
 
-async function loadAvailableSerialsForAssign() {
-    const modelId = document.getElementById("assignModelSelect").value;
-    const tbody = document.querySelector("#assignSerialsTable tbody");
-    tbody.innerHTML = "";
-
-    if (!modelId) {
-        document.getElementById("availableSerialsCount").textContent = "0 disponible(s)";
-        return;
-    }
-
-    try {
-        const res = await window.pywebview.api.get_available_serials(modelId);
-        if (!res.success || res.data.length === 0) {
-            tbody.innerHTML = `<tr class="empty-row"><td colspan="2">Aucun numéro en stock pour ce modèle</td></tr>`;
-            document.getElementById("availableSerialsCount").textContent = "0 disponible(s)";
-            return;
-        }
-
-        document.getElementById("availableSerialsCount").textContent = `${res.data.length} disponible(s)`;
-
-        res.data.forEach(s => {
-            const tr = document.createElement("tr");
-            tr.innerHTML = `
-                <td style="text-align: center;">
-                    <input type="checkbox" class="assign-checkbox" value="${s.id}">
-                </td>
-                <td style="font-family: monospace; font-weight: 600;">${s.serial_number}</td>
-            `;
-            tbody.appendChild(tr);
-        });
-    } catch (err) {
-        console.error(err);
-    }
-}
-
-function toggleAllAssignCheckboxes(checked) {
-    document.querySelectorAll(".assign-checkbox").forEach(cb => cb.checked = checked);
-}
-
-async function submitAssignCameras() {
-    const checked = Array.from(document.querySelectorAll(".assign-checkbox:checked")).map(cb => cb.value);
-    if (checked.length === 0) {
-        showToast("Veuillez sélectionner au moins une caméra.", "error");
-        return;
-    }
-
-    try {
-        const res = await window.pywebview.api.assign_cameras(selectedClientId, checked);
-        if (res.success) {
-            showToast(`${res.count} ${t('cameras_assigned')}`, "success");
+        if (res && res.success) {
+            showToast(editId ? t("equipment_updated") : t("equipment_saved"), "success");
             closeModal("assignModal");
-            loadClientsTable();
-            loadInventoryTable();
-            loadModels();
+            await loadModels();
+            await loadClientsTable();
+            await loadClientEquipment(selectedClientId);
             loadDashboard();
-            if (selectedClientId) {
-                loadClientEquipment(selectedClientId);
-            }
         } else {
-            showToast(res.error || "Erreur d'assignation", "error");
+            showToast((res && res.error) || "Erreur d'enregistrement", "error");
+        }
+    } catch (err) {
+        showToast(err.toString(), "error");
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function handleDeleteClientEquipment(equipmentId) {
+    if (!confirm(t("confirm_delete_equipment"))) return;
+    try {
+        const res = await window.pywebview.api.delete_client_equipment(equipmentId);
+        if (res && res.success) {
+            showToast(t("equipment_deleted"), "success");
+            await loadClientsTable();
+            if (selectedClientId) await loadClientEquipment(selectedClientId);
+            loadDashboard();
+        } else {
+            showToast((res && res.error) || "Erreur de suppression", "error");
         }
     } catch (err) {
         showToast(err.toString(), "error");
@@ -4108,14 +4168,14 @@ window.addEventListener("pywebviewready", async () => {
     setupLicenseKeyInput("onboardingKeyInput");
     setupLicenseKeyInput("licModalKeyInput");
 
-    // 2. Primary viewport data loaded first for immediate paint
+    // 2. Primary viewport data loaded first for immediate paint (Clients is default landing tab)
     await loadModels();
-    await loadDashboard();
+    await loadClientsTable();
 
     // 3. Staggered background tab data population
     setTimeout(() => {
+        loadDashboard();
         loadInventoryTable();
-        loadClientsTable();
         loadDossierDirectory();
         loadBackupStatus();
         loadInstallerProfile();

@@ -23,7 +23,17 @@
             </div>
 
             <nav class="nav-menu">
-                <button class="nav-item active" data-tab="dashboard">
+                <button class="nav-item active" data-tab="clients">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="9" cy="7" r="4"></circle>
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                    </svg>
+                    <span data-i18n="nav_clients">Clients</span>
+                </button>
+
+                <button class="nav-item" data-tab="dashboard">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <rect x="3" y="3" width="7" height="9"></rect>
                         <rect x="14" y="3" width="7" height="5"></rect>
@@ -38,16 +48,6 @@
                         <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                     </svg>
                     <span data-i18n="nav_inventory">Inventaire</span>
-                </button>
-
-                <button class="nav-item" data-tab="clients">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                        <circle cx="9" cy="7" r="4"></circle>
-                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-                        <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-                    </svg>
-                    <span data-i18n="nav_clients">Clients</span>
                 </button>
 
                 <button class="nav-item" data-tab="settings">
@@ -79,7 +79,7 @@
             <div id="toastContainer" class="toast-container"></div>
 
             <!-- TAB 0: EXECUTIVE DASHBOARD (R1) -->
-            <section id="tab-dashboard" class="tab-pane active">
+            <section id="tab-dashboard" class="tab-pane">
                 <header class="pane-header">
                     <div class="flex-between">
                         <div>
@@ -121,15 +121,6 @@
                         <span class="stat-caption" data-i18n="kpi_total_dossiers">Dossiers créés</span>
                     </div>
 
-                    <div class="stat-card stat-alert" id="kpiAlertCard" style="cursor: pointer;" onclick="navigateToTab('inventory'); switchInventorySubtab('models');" title="Voir les alertes de seuil des modèles">
-                        <div class="stat-header">
-                            <span class="stat-label" data-i18n="kpi_low_stock">Alertes Stock Bas</span>
-                            <div class="stat-icon icon-alert">⚠️</div>
-                        </div>
-                        <div class="stat-value" id="kpiAlertVal">0</div>
-                        <span class="stat-caption" id="kpiAlertCaption" data-i18n="kpi_models_under_threshold">Modèles sous le seuil</span>
-                    </div>
-
                     <div class="stat-card" style="cursor: pointer;" onclick="navigateToTab('inventory'); switchInventorySubtab('models');" title="Consulter et gérer le catalogue de modèles">
                         <div class="stat-header">
                             <span class="stat-label" data-i18n="kpi_models">Modèles de Caméras</span>
@@ -140,35 +131,8 @@
                     </div>
                 </div>
 
-                <!-- Dashboard Split Grid -->
-                <div class="dashboard-split-grid">
-                    <!-- Low Stock Alerts Table -->
-                    <div class="card">
-                        <div class="card-header flex-between">
-                            <div>
-                                <h3 data-i18n="low_stock_monitoring">Surveillance des Seuils de Stock</h3>
-                                <span id="lowStockBadge" class="badge badge-warning">0 alerte(s)</span>
-                            </div>
-                        </div>
-                        <div class="table-wrapper dashboard-table-wrapper">
-                            <table class="data-table" id="lowStockTable">
-                                <thead>
-                                    <tr>
-                                        <th data-i18n="model">Modèle</th>
-                                        <th data-i18n="stock">Stock Actuel</th>
-                                        <th data-i18n="threshold">Seuil Min.</th>
-                                        <th data-i18n="status">Statut</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr class="empty-row"><td colspan="4" data-i18n="no_stock_alerts">Aucune alerte de stock bas</td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-
-                    <!-- Quick Actions & Shortcuts -->
-                    <div class="card">
+                <!-- Quick Actions & Shortcuts -->
+                <div class="card" style="margin-top: 16px;">
                         <div class="card-header">
                             <h3 data-i18n="quick_actions">Actions Rapides & Raccourcis</h3>
                         </div>
@@ -211,7 +175,6 @@
                             <div class="shortcut-item"><kbd>Esc</kbd> <span data-i18n="sc_esc">Fermer dialogue</span></div>
                         </div>
                     </div>
-                </div>
 
                 <!-- Recent Clients Activity Table -->
                 <div class="card" style="margin-top: 20px;">
@@ -536,7 +499,7 @@
             </section>
 
             <!-- TAB 2: CLIENTS -->
-            <section id="tab-clients" class="tab-pane">
+            <section id="tab-clients" class="tab-pane active">
                 <header class="pane-header">
                     <h1 data-i18n="nav_clients">Gestion des Clients & Dossiers</h1>
                     <p class="subtitle" data-i18n="clients_sub">Enregistrez les dossiers réglementaires (Annexes 1 et 5) et affectez les équipements.</p>
@@ -664,20 +627,26 @@
                                     <strong style="font-size: 13px;" data-i18n="client_equipment_title">Équipements Assignés</strong>
                                     <span id="clientEquipmentCountBadge" class="badge">0</span>
                                 </div>
-                                <span id="clientEquipmentChevron" style="font-size: 11px; color: var(--color-text-muted); transition: transform 0.2s ease;">▼</span>
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                    <button type="button" class="btn btn-primary btn-sm" onclick="event.stopPropagation(); openAssignModal();" style="padding: 4px 10px; font-size: 11.5px;">
+                                        <span>➕</span> <span data-i18n="add_equipment_btn">Ajouter</span>
+                                    </button>
+                                    <span id="clientEquipmentChevron" style="font-size: 11px; color: var(--color-text-muted); transition: transform 0.2s ease;">▼</span>
+                                </div>
                             </div>
-                            <div id="clientEquipmentBody" style="display: none; padding: 12px 16px;">
-                                <div class="table-wrapper" style="max-height: 200px;">
+                            <div id="clientEquipmentBody" style="display: block; padding: 12px 16px;">
+                                <div class="table-wrapper" style="max-height: 240px;">
                                     <table class="data-table" id="clientEquipmentTable">
                                         <thead>
                                             <tr>
-                                                <th data-i18n="serial_num">N° de Série</th>
                                                 <th data-i18n="model">Modèle</th>
-                                                <th data-i18n="assignment_date">Date d'Affectation</th>
+                                                <th style="width: 65px; text-align: center;" data-i18n="qty_col">Qté</th>
+                                                <th data-i18n="serial_num">N° de Série</th>
+                                                <th style="width: 110px; text-align: center;" data-i18n="actions">Actions</th>
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            <tr class="empty-row"><td colspan="3" data-i18n="no_equipment_assigned">Aucun équipement assigné</td></tr>
+                                            <tr class="empty-row"><td colspan="4" data-i18n="no_equipment_assigned">Aucun équipement assigné</td></tr>
                                         </tbody>
                                     </table>
                                 </div>
@@ -1151,81 +1120,68 @@
         </div>
     </div>
 
-    <!-- MODAL 1: ASSIGN CAMERAS -->
+    <!-- MODAL 1: DIRECT CLIENT EQUIPMENT (NO STOCK REQUIRED) -->
     <div id="assignModal" class="modal-backdrop">
-        <div class="modal-dialog modal-lg">
+        <div class="modal-dialog">
             <div class="modal-header">
-                <h3 data-i18n="assign_camera">Assigner des Caméras au Client</h3>
+                <h3 id="assignModalTitle" data-i18n="add_equipment_title">Ajouter des Équipements au Client</h3>
                 <button class="btn-close" onclick="closeModal('assignModal')">&times;</button>
             </div>
-            <div class="modal-body">
-                <p id="assignClientInfo" class="modal-subtitle" style="font-weight: 700; color: #0f172a; margin-bottom: 12px;">Client: </p>
-                
-                <!-- Superpower 1: Scan-to-Client Barcode Dock -->
-                <div class="assign-scan-box" style="margin-bottom: 16px; padding: 14px 16px; background: #f8fafc; border: 1.5px solid var(--color-accent-border); border-radius: 14px;">
-                    <label style="font-size: 12.5px; font-weight: 800; color: var(--color-accent-primary); display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
-                        <span>⚡</span> <span data-i18n="scan_to_assign_label">Scanner Directement une Caméra (Lecteur Code-barres) :</span>
-                    </label>
-                    <div style="display: flex; gap: 8px;">
-                        <input type="text" id="assignBarcodeScannerInput" class="form-control" placeholder="Scanner le code-barres de la caméra ici et Entrée..." autocomplete="off" style="font-family: var(--font-mono); font-weight: 700;">
-                        <button type="button" class="btn btn-primary" onclick="handleScanToClientSubmit()">
-                            <span>⚡</span> <span data-i18n="assign_btn">Assigner</span>
-                        </button>
-                    </div>
-                    <div id="assignScanFeedback" style="display:none; margin-top: 8px; font-size: 12px; font-weight: 700; padding: 6px 10px; border-radius: 8px;"></div>
-                </div>
+            <form id="directEquipmentForm" onsubmit="submitDirectEquipment(event)">
+                <div class="modal-body">
+                    <p id="assignClientInfo" class="modal-subtitle" style="font-weight: 700; color: #0f172a; margin-bottom: 14px;">Client: </p>
+                    <input type="hidden" id="ce_edit_id" value="">
 
-                <div style="text-align: center; margin: 12px 0; color: #94a3b8; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;">
-                    — <span data-i18n="or_model_selection">Ou sélection / tirage par modèle</span> —
-                </div>
+                    <div class="form-grid">
+                        <div class="form-group span-2">
+                            <label data-i18n="direct_model_label">Modèle de Caméra * (tapez ou choisissez)</label>
+                            <input type="text" id="ce_model_name" list="cameraModelsDatalist" class="form-control" required autocomplete="off" placeholder="ex: Hikvision DS-2CD2143G2-I" oninput="handleDirectModelInput()">
+                            <datalist id="cameraModelsDatalist"></datalist>
+                        </div>
 
-                <!-- Superpower 2: Model Filter & Quick Auto-Pick by Quantity -->
-                <div class="form-group">
-                    <label data-i18n="select_model">Modèle de caméra :</label>
-                    <select id="assignModelSelect" class="form-control" onchange="loadAvailableSerialsForAssign()">
-                        <!-- Models populated via JS -->
-                    </select>
-                </div>
+                        <div class="form-group">
+                            <label data-i18n="direct_qty_label">Quantité *</label>
+                            <input type="number" id="ce_quantity" class="form-control" min="1" max="999" value="1" required oninput="updateDirectSerialsHint()">
+                        </div>
 
-                <div class="assign-qty-dock" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; margin-bottom: 12px; background: #ffffff; padding: 10px 14px; border: 1.5px dashed var(--color-border); border-radius: 12px; flex-wrap: wrap;">
-                    <div class="flex-align-center gap-8">
-                        <label style="font-size: 12.5px; font-weight: 700; color: var(--color-text-secondary);" data-i18n="quick_qty_label">Prendre au hasard :</label>
-                        <input type="number" id="assignQtyInput" class="form-control form-control-sm" style="width: 70px; text-align: center; font-weight: 800; font-family: var(--font-mono);" min="1" max="99" value="1">
-                        <span style="font-size: 12px; color: var(--color-text-muted);" data-i18n="units_label">unités</span>
-                    </div>
-                    <div class="btn-group">
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="handleAutoPickCheckboxes()" title="Cocher automatiquement N numéros de ce modèle">
-                            <span>🎲</span> <span data-i18n="btn_auto_pick">Cocher N</span>
-                        </button>
-                        <button type="button" class="btn btn-primary btn-sm" onclick="handleDirectAssignNByModel()" title="Assigner immédiatement N numéros au client en 1 clic">
-                            <span>⚡</span> <span data-i18n="btn_auto_assign">Assigner N Direct</span>
-                        </button>
-                    </div>
-                </div>
+                        <div class="form-group">
+                            <label data-i18n="equip_desig">Désignation (Annexe 1)</label>
+                            <input type="text" id="ce_designation" class="form-control" value="كاميرا مراقبة" placeholder="ex: كاميرا مراقبة داخلية">
+                        </div>
 
-                <div class="flex-between" style="margin: 10px 0;">
-                    <span id="availableSerialsCount" class="badge">0 disponible(s)</span>
-                    <div class="btn-group">
-                        <button class="btn btn-secondary btn-sm" onclick="toggleAllAssignCheckboxes(true)" data-i18n="select_all">Tout Cocher</button>
-                        <button class="btn btn-secondary btn-sm" onclick="toggleAllAssignCheckboxes(false)" data-i18n="clear_all">Tout Décocher</button>
+                        <div class="form-group span-2">
+                            <div class="flex-between" style="margin-bottom: 4px;">
+                                <label style="margin: 0;" data-i18n="direct_serials_label">Numéros de Série (optionnel — un par ligne)</label>
+                                <span id="ce_serials_count_hint" class="badge" style="font-size: 11px;">0 / 1</span>
+                            </div>
+                            <textarea id="ce_serials" class="form-control" rows="4" placeholder="Laissez vide pour le 1er dossier, ou scannez / tapez un numéro par ligne quand vous en avez besoin..." style="font-family: var(--font-mono); font-size: 12.5px; resize: vertical;" oninput="updateDirectSerialsHint()"></textarea>
+                            <span class="text-muted" style="font-size: 11.5px; display: block; margin-top: 4px;" data-i18n="direct_serials_helper">Optionnel pour le 1er Dossier. Vous pourrez ajouter ou modifier les numéros de série plus tard pour le 2ème Dossier.</span>
+                        </div>
                     </div>
+
+                    <details id="ce_reg_details" style="margin-top: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--color-border); border-radius: 10px;">
+                        <summary style="cursor: pointer; font-size: 12px; font-weight: 700; color: var(--color-text-secondary);" data-i18n="reg_details_optional">Détails réglementaires (optionnel — valeurs par défaut pré-remplies)</summary>
+                        <div class="form-grid" style="margin-top: 10px;">
+                            <div class="form-group span-2">
+                                <label data-i18n="equip_nature">Nature (Annexe 1)</label>
+                                <input type="text" id="ce_nature" class="form-control form-control-sm" placeholder="ex: IP Dome 4MP">
+                            </div>
+                            <div class="form-group">
+                                <label data-i18n="category">Section (القسم)</label>
+                                <input type="text" id="ce_category" class="form-control form-control-sm" value="القسم أ">
+                            </div>
+                            <div class="form-group">
+                                <label data-i18n="sub_category">Sous-section (الفرع)</label>
+                                <input type="text" id="ce_subcategory" class="form-control form-control-sm" value="الفرع 1">
+                            </div>
+                        </div>
+                    </details>
                 </div>
-                <div class="table-wrapper" style="max-height: 240px;">
-                    <table class="data-table" id="assignSerialsTable">
-                        <thead>
-                            <tr>
-                                <th style="width: 44px; text-align: center;"></th>
-                                <th data-i18n="serial_num">N° de Série</th>
-                            </tr>
-                        </thead>
-                        <tbody></tbody>
-                    </table>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('assignModal')" data-i18n="cancel">Annuler</button>
+                    <button type="submit" id="btnSubmitDirectEquipment" class="btn btn-primary" data-i18n="save">Enregistrer</button>
                 </div>
-            </div>
-            <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeModal('assignModal')" data-i18n="cancel">Annuler</button>
-                <button class="btn btn-primary" onclick="submitAssignCameras()" data-i18n="confirm_assign">Confirmer l'Assignation</button>
-            </div>
+            </form>
         </div>
     </div>
 

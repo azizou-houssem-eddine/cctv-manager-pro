@@ -604,9 +604,11 @@ class PDFGenerator:
                     "equipment_nature": key[2],
                     "origin_country": key[3],
                     "serials": [],
+                    "count": 0,
                 }
                 group_map[key] = entry
                 grouped.append(entry)
+            group_map[key]["count"] += 1
             sn = (cam.get("serial_number") or "").strip()
             if sn:
                 group_map[key]["serials"].append(sn)
@@ -623,6 +625,7 @@ class PDFGenerator:
         cur_lines = 0
         for grp in grouped:
             sns = grp["serials"] or [""]
+            grp_total_qty = max(grp.get("count", 0), len(grp["serials"]), 1)
             # Split very large serial lists across pages if needed
             for start in range(0, len(sns), max_lines_per_page):
                 slice_sns = sns[start:start + max_lines_per_page]
@@ -631,7 +634,7 @@ class PDFGenerator:
                     pages_data.append(cur_page_groups)
                     cur_page_groups = []
                     cur_lines = 0
-                cur_page_groups.append({**grp, "serials": slice_sns, "total_qty": len(sns)})
+                cur_page_groups.append({**grp, "serials": slice_sns, "total_qty": grp_total_qty})
                 cur_lines += needed
         if cur_page_groups or not pages_data:
             pages_data.append(cur_page_groups)
@@ -1437,12 +1440,16 @@ class PDFGenerator:
                 (cam.get("equipment_designation") or "كاميرات مراقبة داخلية").strip(),
             )
             if key not in group_map:
-                entry = {"model_name": key[0], "equipment_designation": key[1], "serials": []}
+                entry = {"model_name": key[0], "equipment_designation": key[1], "serials": [], "count": 0}
                 group_map[key] = entry
                 grouped.append(entry)
+            group_map[key]["count"] += 1
             sn = (cam.get("serial_number") or "").strip()
             if sn:
                 group_map[key]["serials"].append(sn)
+
+        for grp in grouped:
+            grp["total_qty"] = max(grp.get("count", 0), len(grp["serials"]), 1)
 
         col_x = [38.0, 68.0, 215.0, 365.0, 505.0, 557.0]
         headers = ["N°", "Désignation", "Modèle", "N° Série", "Qté"]
@@ -1466,6 +1473,7 @@ class PDFGenerator:
             cap = max_sn_p1
             for grp in grouped:
                 sns = grp["serials"] or [""]
+                grp_total_qty = grp["total_qty"]
                 for start in range(0, len(sns), cap):
                     sl = sns[start:start + cap]
                     if cur_pg and cur_cnt + len(sl) > cap:
@@ -1473,7 +1481,7 @@ class PDFGenerator:
                         cur_pg = []
                         cur_cnt = 0
                         cap = max_sn_cont
-                    cur_pg.append({**grp, "serials": sl, "total_qty": len(sns)})
+                    cur_pg.append({**grp, "serials": sl, "total_qty": grp_total_qty})
                     cur_cnt += len(sl)
             if cur_pg or not pages_groups:
                 pages_groups.append(cur_pg)

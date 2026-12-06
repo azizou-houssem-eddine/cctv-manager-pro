@@ -488,7 +488,62 @@ class JsApi:
             if not client:
                 return {"success": False, "error": "Client not found"}
             purchases = self._db.get_client_purchases_for_pdf(int(client_id))
-            return {"success": True, "client": client, "cameras": purchases["cameras"]}
+            return {
+                "success": True,
+                "client": client,
+                "cameras": purchases["cameras"],
+                "equipment_items": purchases.get("equipment_items", [])
+            }
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    # --- Direct Client Equipment (No Stock Required) ---
+    def get_client_equipment(self, client_id):
+        try:
+            items = self._db.get_client_equipment(int(client_id))
+            return {"success": True, "data": items}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def add_client_equipment(self, client_id, data):
+        try:
+            if not client_id or not isinstance(data, dict):
+                return {"success": False, "error": "Client et données d'équipement requis"}
+            return self._db.add_client_equipment(
+                client_id=int(client_id),
+                model_name=data.get("model_name", ""),
+                quantity=data.get("quantity", 1),
+                serial_numbers=data.get("serial_numbers"),
+                equipment_designation=data.get("equipment_designation"),
+                equipment_nature=data.get("equipment_nature"),
+                category=data.get("category"),
+                sub_category=data.get("sub_category"),
+            )
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def update_client_equipment(self, equipment_id, data):
+        try:
+            if not equipment_id or not isinstance(data, dict):
+                return {"success": False, "error": "ID et données requis"}
+            return self._db.update_client_equipment(
+                equipment_id=int(equipment_id),
+                model_name=data.get("model_name"),
+                quantity=data.get("quantity"),
+                serial_numbers=data.get("serial_numbers"),
+                equipment_designation=data.get("equipment_designation"),
+                equipment_nature=data.get("equipment_nature"),
+                category=data.get("category"),
+                sub_category=data.get("sub_category"),
+            )
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def delete_client_equipment(self, equipment_id):
+        try:
+            if not equipment_id:
+                return {"success": False, "error": "ID manquant"}
+            return self._db.delete_client_equipment(int(equipment_id))
         except Exception as e:
             return {"success": False, "error": str(e)}
 

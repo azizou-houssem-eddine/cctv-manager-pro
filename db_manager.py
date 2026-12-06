@@ -2,6 +2,7 @@ import sqlite3
 import os
 import csv
 import io
+import json
 import re
 import shutil
 import threading
@@ -253,6 +254,25 @@ class DatabaseManager:
             );
         """)
 
+        # 7. Direct Client Equipment (Model + Quantity + Optional Serials, no stock required)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS client_equipment (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                client_id INTEGER NOT NULL,
+                model_id INTEGER,
+                model_name TEXT NOT NULL,
+                equipment_designation TEXT DEFAULT 'كاميرا مراقبة',
+                equipment_nature TEXT DEFAULT '',
+                category TEXT DEFAULT 'القسم أ',
+                sub_category TEXT DEFAULT 'الفرع 1',
+                quantity INTEGER NOT NULL DEFAULT 1,
+                serial_numbers_json TEXT DEFAULT '[]',
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE,
+                FOREIGN KEY (model_id) REFERENCES camera_models(id) ON DELETE SET NULL
+            );
+        """)
+
         # Dynamic migrations
         # Camera models migration
         cursor.execute("PRAGMA table_info(camera_models)")
@@ -308,6 +328,7 @@ class DatabaseManager:
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sh_serial_id ON serial_history(serial_id);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sh_serial_num ON serial_history(serial_number);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sh_client_id ON serial_history(client_id);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_ce_client_id ON client_equipment(client_id);")
 
         self.conn.commit()
 
@@ -417,26 +438,26 @@ class DatabaseManager:
     def get_clients(self, search_query: str = "") -> list[dict]:
         """Return all clients or filter by full_name, company_name, or doc_number."""
         cursor = self.conn.cursor()
+        count_expr = """
+            (SELECT COUNT(*) FROM client_purchases cp WHERE cp.client_id = c.id) +
+            COALESCE((SELECT SUM(ce.quantity) FROM client_equipment ce WHERE ce.client_id = c.id), 0)
+        """
         if search_query:
             q = f"%{search_query.strip()}%"
-            cursor.execute("""
+            cursor.execute(f"""
                 SELECT 
                     c.*,
-                    COUNT(cp.id) as camera_count
+                    ({count_expr}) as camera_count
                 FROM clients c
-                LEFT JOIN client_purchases cp ON c.id = cp.client_id
                 WHERE c.full_name LIKE ? OR c.company_name LIKE ? OR c.doc_number LIKE ? OR c.phone LIKE ? OR CAST(c.id AS TEXT) LIKE ?
-                GROUP BY c.id
                 ORDER BY c.id DESC;
             """, (q, q, q, q, q))
         else:
-            cursor.execute("""
+            cursor.execute(f"""
                 SELECT 
                     c.*,
-                    COUNT(cp.id) as camera_count
+                    ({count_expr}) as camera_count
                 FROM clients c
-                LEFT JOIN client_purchases cp ON c.id = cp.client_id
-                GROUP BY c.id
                 ORDER BY c.id DESC;
             """)
         return [dict(row) for row in cursor.fetchall()]
@@ -533,6 +554,7 @@ class DatabaseManager:
                     INSERT INTO serial_history (serial_id, serial_number, client_id, action, details)
                     VALUES (?, ?, ?, 'RETURN', 'Client deleted');
                 """, (sid, sn, client_id))
+            cursor.execute("DELETE FROM client_equipment WHERE client_id = ?;", (client_id,))
             cursor.execute("DELETE FROM client_purchases WHERE client_id = ?;", (client_id,))
             cursor.execute("DELETE FROM clients WHERE id = ?;", (client_id,))
             self.conn.commit()
@@ -1011,14 +1033,244 @@ class DatabaseManager:
             self.conn.rollback()
             return 0
 
+    # ------------------------------------------------------------------ #
+    #  Direct Client Equipment (No Stock Required)
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _parse_serial_numbers(raw_serials) -> list[str]:
+        """Normalize a list or newline/comma-separated string of serial numbers."""
+        if not raw_serials:
+            return []
+        if isinstance(raw_serials, str):
+            parts = re.split(r'[\r\n,;]+', raw_serials)
+        elif isinstance(raw_serials, (list, tuple)):
+            parts = [str(s) for s in raw_serials]
+        else:
+            return []
+        cleaned = []
+        seen = set()
+        for p in parts:
+            s = p.strip()
+            if s and s not in seen:
+                cleaned.append(s)
+                seen.add(s)
+        return cleaned
+
+    def _find_or_create_model(self, cursor, model_name: str, equipment_designation: str = "",
+                              equipment_nature: str = "", category: str = "", sub_category: str = "") -> tuple[int, dict, bool]:
+        """Find an existing camera_models row by name (case-insensitive) or auto-create one for future autocomplete."""
+        clean_name = str(model_name or "").strip()
+        cursor.execute(
+            "SELECT * FROM camera_models WHERE LOWER(TRIM(model_name)) = LOWER(?) LIMIT 1;",
+            (clean_name,)
+        )
+        row = cursor.fetchone()
+        if row:
+            return row["id"], dict(row), False
+
+        desig = (equipment_designation or "").strip() or "كاميرا مراقبة"
+        nature = (equipment_nature or "").strip()
+        cat = (category or "").strip() or "القسم أ"
+        subcat = (sub_category or "").strip() or "الفرع 1"
+        cursor.execute(
+            """INSERT INTO camera_models
+               (model_name, equipment_designation, equipment_nature, category, sub_category, low_stock_threshold)
+               VALUES (?, ?, ?, ?, ?, 0);""",
+            (clean_name, desig, nature, cat, subcat)
+        )
+        new_id = cursor.lastrowid
+        return new_id, {
+            "id": new_id,
+            "model_name": clean_name,
+            "equipment_designation": desig,
+            "equipment_nature": nature,
+            "category": cat,
+            "sub_category": subcat,
+        }, True
+
+    @synchronized
+    def get_client_equipment(self, client_id: int) -> list[dict]:
+        """Return direct equipment entries for a client with parsed serial_numbers list."""
+        cursor = self.conn.cursor()
+        cursor.execute("""
+            SELECT id, client_id, model_id, model_name, equipment_designation,
+                   equipment_nature, category, sub_category, quantity,
+                   serial_numbers_json, created_at
+            FROM client_equipment
+            WHERE client_id = ?
+            ORDER BY id ASC;
+        """, (int(client_id),))
+        items = []
+        for row in cursor.fetchall():
+            d = dict(row)
+            try:
+                sns = json.loads(d.get("serial_numbers_json") or "[]")
+                if not isinstance(sns, list):
+                    sns = []
+            except Exception:
+                sns = []
+            d["serial_numbers"] = [str(s).strip() for s in sns if str(s).strip()]
+            items.append(d)
+        return items
+
+    @synchronized
+    def add_client_equipment(
+        self,
+        client_id: int,
+        model_name: str,
+        quantity: int = 1,
+        serial_numbers=None,
+        equipment_designation: str = None,
+        equipment_nature: str = None,
+        category: str = None,
+        sub_category: str = None,
+    ) -> dict:
+        """Add direct equipment (model + quantity + optional serials) to a client without needing stock."""
+        clean_model = str(model_name or "").strip()
+        if not clean_model:
+            return {"success": False, "error": "Le nom du modèle est requis."}
+
+        cursor = self.conn.cursor()
+        cursor.execute("SELECT id FROM clients WHERE id = ?;", (int(client_id),))
+        if not cursor.fetchone():
+            return {"success": False, "error": f"Client #{client_id} introuvable."}
+
+        sns = self._parse_serial_numbers(serial_numbers)
+        try:
+            qty = max(1, int(quantity or 1))
+        except (ValueError, TypeError):
+            qty = 1
+        if len(sns) > qty:
+            qty = len(sns)
+
+        try:
+            model_id, model_info, model_created = self._find_or_create_model(
+                cursor,
+                clean_model,
+                equipment_designation or "",
+                equipment_nature or "",
+                category or "",
+                sub_category or "",
+            )
+            desig = (equipment_designation or "").strip() or model_info.get("equipment_designation") or "كاميرا مراقبة"
+            nature = (equipment_nature if equipment_nature is not None else model_info.get("equipment_nature") or "").strip()
+            cat = (category or "").strip() or model_info.get("category") or "القسم أ"
+            subcat = (sub_category or "").strip() or model_info.get("sub_category") or "الفرع 1"
+
+            cursor.execute(
+                """INSERT INTO client_equipment
+                   (client_id, model_id, model_name, equipment_designation, equipment_nature,
+                    category, sub_category, quantity, serial_numbers_json)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);""",
+                (int(client_id), model_id, clean_model, desig, nature, cat, subcat, qty, json.dumps(sns, ensure_ascii=False))
+            )
+            new_id = cursor.lastrowid
+            self.conn.commit()
+            return {
+                "success": True,
+                "id": new_id,
+                "model_id": model_id,
+                "model_created": model_created,
+                "quantity": qty,
+                "serial_count": len(sns),
+            }
+        except Exception as e:
+            self.conn.rollback()
+            return {"success": False, "error": str(e)}
+
+    @synchronized
+    def update_client_equipment(
+        self,
+        equipment_id: int,
+        model_name: str = None,
+        quantity: int = None,
+        serial_numbers=None,
+        equipment_designation: str = None,
+        equipment_nature: str = None,
+        category: str = None,
+        sub_category: str = None,
+    ) -> dict:
+        """Update an existing direct client equipment entry (e.g., add serial numbers later for 2ème dossier)."""
+        cursor = self.conn.cursor()
+        cursor.execute("SELECT * FROM client_equipment WHERE id = ?;", (int(equipment_id),))
+        existing = cursor.fetchone()
+        if not existing:
+            return {"success": False, "error": "Équipement introuvable."}
+
+        clean_model = str(model_name if model_name is not None else existing["model_name"]).strip()
+        if not clean_model:
+            return {"success": False, "error": "Le nom du modèle est requis."}
+
+        if serial_numbers is not None:
+            sns = self._parse_serial_numbers(serial_numbers)
+        else:
+            try:
+                sns = json.loads(existing["serial_numbers_json"] or "[]")
+            except Exception:
+                sns = []
+
+        try:
+            qty = max(1, int(quantity if quantity is not None else existing["quantity"]))
+        except (ValueError, TypeError):
+            qty = max(1, int(existing["quantity"] or 1))
+        if len(sns) > qty:
+            qty = len(sns)
+
+        try:
+            model_id, model_info, model_created = self._find_or_create_model(
+                cursor,
+                clean_model,
+                equipment_designation if equipment_designation is not None else (existing["equipment_designation"] or ""),
+                equipment_nature if equipment_nature is not None else (existing["equipment_nature"] or ""),
+                category if category is not None else (existing["category"] or ""),
+                sub_category if sub_category is not None else (existing["sub_category"] or ""),
+            )
+            desig = (equipment_designation if equipment_designation is not None else (existing["equipment_designation"] or model_info.get("equipment_designation") or "كاميرا مراقبة")).strip() or "كاميرا مراقبة"
+            nature = (equipment_nature if equipment_nature is not None else (existing["equipment_nature"] or "")).strip()
+            cat = (category if category is not None else (existing["category"] or model_info.get("category") or "القسم أ")).strip() or "القسم أ"
+            subcat = (sub_category if sub_category is not None else (existing["sub_category"] or model_info.get("sub_category") or "الفرع 1")).strip() or "الفرع 1"
+
+            cursor.execute(
+                """UPDATE client_equipment
+                   SET model_id = ?, model_name = ?, equipment_designation = ?,
+                       equipment_nature = ?, category = ?, sub_category = ?,
+                       quantity = ?, serial_numbers_json = ?
+                   WHERE id = ?;""",
+                (model_id, clean_model, desig, nature, cat, subcat, qty, json.dumps(sns, ensure_ascii=False), int(equipment_id))
+            )
+            self.conn.commit()
+            return {
+                "success": True,
+                "id": int(equipment_id),
+                "model_id": model_id,
+                "model_created": model_created,
+                "quantity": qty,
+                "serial_count": len(sns),
+            }
+        except Exception as e:
+            self.conn.rollback()
+            return {"success": False, "error": str(e)}
+
+    @synchronized
+    def delete_client_equipment(self, equipment_id: int) -> dict:
+        """Delete a direct client equipment entry."""
+        cursor = self.conn.cursor()
+        try:
+            cursor.execute("DELETE FROM client_equipment WHERE id = ?;", (int(equipment_id),))
+            self.conn.commit()
+            return {"success": cursor.rowcount > 0}
+        except Exception as e:
+            self.conn.rollback()
+            return {"success": False, "error": str(e)}
+
     @synchronized
     def get_client_purchases_for_pdf(self, client_id: int) -> dict:
-        """Fetch client details and all assigned cameras for PDF generation."""
+        """Fetch client details and all assigned cameras (both stock-based and direct entries) for PDF generation."""
         cursor = self.conn.cursor()
         cursor.execute("SELECT * FROM clients WHERE id = ?;", (client_id,))
         client_row = cursor.fetchone()
         if not client_row:
-            return {"client": None, "cameras": []}
+            return {"client": None, "cameras": [], "equipment_items": []}
             
         client = dict(client_row)
         cursor.execute("""
@@ -1031,7 +1283,26 @@ class DatabaseManager:
         """, (client_id,))
         
         cameras = [dict(row) for row in cursor.fetchall()]
-        return {"client": client, "cameras": cameras}
+
+        # Include direct client_equipment entries (expanded by quantity; serial_number optional)
+        equipment_items = self.get_client_equipment(client_id)
+        for item in equipment_items:
+            sns = item.get("serial_numbers") or []
+            qty = max(int(item.get("quantity") or 1), len(sns))
+            for idx in range(qty):
+                cameras.append({
+                    "model_name": item.get("model_name") or "",
+                    "equipment_designation": item.get("equipment_designation") or "كاميرا مراقبة",
+                    "equipment_nature": item.get("equipment_nature") or "",
+                    "category": item.get("category") or "القسم أ",
+                    "sub_category": item.get("sub_category") or "الفرع 1",
+                    "serial_number": sns[idx] if idx < len(sns) else "",
+                    "serial_id": None,
+                    "equipment_id": item.get("id"),
+                    "assigned_at": item.get("created_at"),
+                })
+
+        return {"client": client, "cameras": cameras, "equipment_items": equipment_items}
 
     @synchronized
     def clear_database(self) -> bool:
@@ -1039,6 +1310,7 @@ class DatabaseManager:
         cursor = self.conn.cursor()
         try:
             cursor.execute("DELETE FROM serial_history;")
+            cursor.execute("DELETE FROM client_equipment;")
             cursor.execute("DELETE FROM client_purchases;")
             cursor.execute("DELETE FROM serial_numbers;")
             cursor.execute("DELETE FROM clients;")
@@ -1087,7 +1359,11 @@ class DatabaseManager:
         total_stock = cursor.fetchone()[0]
 
         cursor.execute("SELECT COUNT(*) FROM serial_numbers WHERE is_used = 1;")
-        total_assigned = cursor.fetchone()[0]
+        total_assigned_stock = cursor.fetchone()[0]
+
+        cursor.execute("SELECT COALESCE(SUM(quantity), 0) FROM client_equipment;")
+        total_assigned_direct = cursor.fetchone()[0]
+        total_assigned = total_assigned_stock + total_assigned_direct
 
         cursor.execute("SELECT COUNT(*) FROM clients;")
         total_clients = cursor.fetchone()[0]
@@ -1118,10 +1394,11 @@ class DatabaseManager:
         cursor.execute("""
             SELECT 
                 c.id, c.full_name, c.company_name, c.doc_number, c.phone,
-                COUNT(cp.id) AS camera_count
+                (
+                    (SELECT COUNT(*) FROM client_purchases cp WHERE cp.client_id = c.id) +
+                    COALESCE((SELECT SUM(ce.quantity) FROM client_equipment ce WHERE ce.client_id = c.id), 0)
+                ) AS camera_count
             FROM clients c
-            LEFT JOIN client_purchases cp ON c.id = cp.client_id
-            GROUP BY c.id
             ORDER BY c.id DESC
             LIMIT 5;
         """)
