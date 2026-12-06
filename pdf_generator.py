@@ -383,44 +383,31 @@ class PDFGenerator:
         return data
 
     def generate_annex1(self, client_data: dict, purchases: list[dict], output_name="annex1.pdf") -> str | bytes:
-        """Stamp client info and aggregated equipment quantities onto Page 18 (Annex 1)."""
+        """Stamp client info and aggregated equipment quantities onto Page 18 (Annex 1).
+        Automatically paginates across multiple pages when > 3 distinct camera models are declared."""
         if not os.path.exists(self.annex1_template):
             raise FileNotFoundError(f"Template not found: {self.annex1_template}")
 
-        doc = fitz.open(self.annex1_template)
-        page = doc[0]
-        fontname = "helv"
-        if self.font_path and os.path.exists(self.font_path):
-            try:
-                page.insert_font(fontname="f0", fontfile=self.font_path)
-                fontname = "f0"
-            except Exception:
-                fontname = "helv"
+        tpl_doc = fitz.open(self.annex1_template)
+        doc = fitz.open()
 
         client = self._prepare_client_data(client_data)
         today = date.today().strftime("%d/%m/%Y")
 
-        # 1. Identity Fields (floating on top of preprinted points)
-        self._stamp_field(page, fitz.Rect(38, 194, 442, 210), client.get("display_name", ""), fontname=fontname)
-        
         dob = client.get("dob", "")
         pob = client.get("pob", "")
         dob_pob = f"{dob} بـ {pob}".strip(" بـ ") if dob or pob else ""
-        self._stamp_field(page, fitz.Rect(38, 218, 465, 234), dob_pob, fontname=fontname)
         nat = (client.get("nationality") or "جزائرية").strip()
         if nat.lower() in ("algérienne", "algerienne", "algerian"):
             nat = "جزائرية"
-        self._stamp_field(page, fitz.Rect(38, 242, 465, 258), nat, fontname=fontname)
-        
+
         addr = (client.get("address") or "").strip()
         city = (client.get("city") or "").strip()
         full_addr = addr if (city and city in addr) else (f"{addr}، {city}".strip("، ") if addr or city else "")
-        self._stamp_field(page, fitz.Rect(38, 266, 465, 282), full_addr, fontname=fontname)
-        self._stamp_field(page, fitz.Rect(38, 290, 475, 306), client.get("profession", ""), fontname=fontname)
-        self._stamp_field(page, fitz.Rect(38, 314, 438, 330), client.get("activity_type", ""), fontname=fontname)
-        self._stamp_field(page, fitz.Rect(38, 338, 440, 354), client.get("accreditation_ref", ""), fontname=fontname)
+        sig_city = self._get_signature_city(client, lang="ar")
+        storage = client.get("storage_location") or client.get("company_hq") or full_addr
 
-        # 2. Group Equipment by (model_name, designation, nature, category, sub_category)
+        # Group Equipment by (designation, nature, model_name, category, sub_category)
         purchases_list = list(purchases) if purchases else []
         grouped = {}
         for c in purchases_list:
@@ -433,45 +420,66 @@ class PDFGenerator:
             )
             grouped[k] = grouped.get(k, 0) + 1
 
+        grouped_items = list(grouped.items())
+        chunks = [grouped_items[i:i + 3] for i in range(0, len(grouped_items), 3)] or [[]]
+
         y_start = 441.0
         row_height = 20.0
-        for i, (k, qty) in enumerate(grouped.items()):
-            if i >= 3:
-                break
-            y = y_start + (i * row_height)
-            desig = k[0]
-            nature = f"{k[1]} ({k[2]})" if k[2] and k[2] != k[1] else k[1]
-            cat = k[3]
-            sub_cat = k[4]
 
-            # Columns precisely mapped to template borders:
-            # Col 1: تعيين التجهيزات (442 - 530)
-            self._stamp_field(page, fitz.Rect(442, y, 530, y + row_height - 2), desig, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.0, min_size=6.0)
-            # Col 2: طبيعة التجهيزات (312 - 439)
-            self._stamp_field(page, fitz.Rect(312, y, 439, y + row_height - 2), nature, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=8.5, min_size=6.0)
-            # Col 3: القسم (212 - 309)
-            self._stamp_field(page, fitz.Rect(212, y, 309, y + row_height - 2), cat, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.5, min_size=7.0)
-            # Col 4: القسم الفرعي (120 - 209)
-            self._stamp_field(page, fitz.Rect(120, y, 209, y + row_height - 2), sub_cat, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.5, min_size=7.0)
-            # Col 5: الكمية (35 - 117)
-            self._stamp_field(page, fitz.Rect(35, y, 117, y + row_height - 2), str(qty), fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=10.0, min_size=8.0)
+        for chunk in chunks:
+            doc.insert_pdf(tpl_doc, from_page=0, to_page=0)
+            page = doc[-1]
+            fontname = "helv"
+            if self.font_path and os.path.exists(self.font_path):
+                try:
+                    page.insert_font(fontname="f0", fontfile=self.font_path)
+                    fontname = "f0"
+                except Exception:
+                    fontname = "helv"
 
-        # 3. Date & City (City after حرر بـ, Date after في)
-        sig_city = self._get_signature_city(client, lang="ar")
-        self._stamp_field(page, fitz.Rect(125, 506, 162, 522), sig_city, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=10.0, min_size=7.0, whiteout=True)
-        self._stamp_field(page, fitz.Rect(57, 506, 115, 522), today, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=10.0, min_size=7.0, whiteout=True)
+            # 1. Identity Fields (floating on top of preprinted points)
+            self._stamp_field(page, fitz.Rect(38, 194, 442, 210), client.get("display_name", ""), fontname=fontname)
+            self._stamp_field(page, fitz.Rect(38, 218, 465, 234), dob_pob, fontname=fontname)
+            self._stamp_field(page, fitz.Rect(38, 242, 465, 258), nat, fontname=fontname)
+            self._stamp_field(page, fitz.Rect(38, 266, 465, 282), full_addr, fontname=fontname)
+            self._stamp_field(page, fitz.Rect(38, 290, 475, 306), client.get("profession", ""), fontname=fontname)
+            self._stamp_field(page, fitz.Rect(38, 314, 438, 330), client.get("activity_type", ""), fontname=fontname)
+            self._stamp_field(page, fitz.Rect(38, 338, 440, 354), client.get("accreditation_ref", ""), fontname=fontname)
 
-        # 4. Logistics Lines (floating on top of points)
-        self._stamp_field(page, fitz.Rect(38, 557, 430, 573), client.get("origin_country", "الصين"), fontname=fontname)
-        self._stamp_field(page, fitz.Rect(38, 576, 428, 592), client.get("import_country", "الجزائر"), fontname=fontname)
-        self._stamp_field(page, fitz.Rect(38, 595, 415, 611), client.get("transport_method", "بري / جوي"), fontname=fontname)
-        
-        storage = client.get("storage_location") or client.get("company_hq") or full_addr
-        self._stamp_field(page, fitz.Rect(38, 614, 333, 630), storage, fontname=fontname)
-        self._stamp_field(page, fitz.Rect(38, 633, 375, 649), client.get("security_conditions", "حراسة ونظام إنذار ومراقبة 24/24"), fontname=fontname)
+            # 2. Equipment Table Rows (up to 3 per page)
+            for i, (k, qty) in enumerate(chunk):
+                y = y_start + (i * row_height)
+                desig = k[0]
+                nature = f"{k[1]} ({k[2]})" if k[2] and k[2] != k[1] else k[1]
+                cat = k[3]
+                sub_cat = k[4]
 
-        # 5. Installer Stamp & Signature
-        self._stamp_installer_seal_and_signature(page, seal_rect=fitz.Rect(110, 520, 195, 600), sig_rect=fitz.Rect(45, 535, 125, 595))
+                # Col 1: تعيين التجهيزات (442 - 530)
+                self._stamp_field(page, fitz.Rect(442, y, 530, y + row_height - 2), desig, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.0, min_size=6.0)
+                # Col 2: طبيعة التجهيزات (312 - 439)
+                self._stamp_field(page, fitz.Rect(312, y, 439, y + row_height - 2), nature, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=8.5, min_size=6.0)
+                # Col 3: القسم (212 - 309)
+                self._stamp_field(page, fitz.Rect(212, y, 309, y + row_height - 2), cat, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.5, min_size=7.0)
+                # Col 4: القسم الفرعي (120 - 209)
+                self._stamp_field(page, fitz.Rect(120, y, 209, y + row_height - 2), sub_cat, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=9.5, min_size=7.0)
+                # Col 5: الكمية (35 - 117)
+                self._stamp_field(page, fitz.Rect(35, y, 117, y + row_height - 2), str(qty), fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=10.0, min_size=8.0)
+
+            # 3. Date & City (City after حرر بـ, Date after في)
+            self._stamp_field(page, fitz.Rect(125, 506, 162, 522), sig_city, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=10.0, min_size=7.0, whiteout=True)
+            self._stamp_field(page, fitz.Rect(57, 506, 115, 522), today, fontname=fontname, align=fitz.TEXT_ALIGN_CENTER, max_size=10.0, min_size=7.0, whiteout=True)
+
+            # 4. Logistics Lines (floating on top of points)
+            self._stamp_field(page, fitz.Rect(38, 557, 430, 573), client.get("origin_country", "الصين"), fontname=fontname)
+            self._stamp_field(page, fitz.Rect(38, 576, 428, 592), client.get("import_country", "الجزائر"), fontname=fontname)
+            self._stamp_field(page, fitz.Rect(38, 595, 415, 611), client.get("transport_method", "بري / جوي"), fontname=fontname)
+            self._stamp_field(page, fitz.Rect(38, 614, 333, 630), storage, fontname=fontname)
+            self._stamp_field(page, fitz.Rect(38, 633, 375, 649), client.get("security_conditions", "حراسة ونظام إنذار ومراقبة 24/24"), fontname=fontname)
+
+            # 5. Installer Stamp & Signature
+            self._stamp_installer_seal_and_signature(page, seal_rect=fitz.Rect(110, 520, 195, 600), sig_rect=fitz.Rect(45, 535, 125, 595))
+
+        tpl_doc.close()
 
         if output_name is None:
             pdf_bytes = doc.tobytes(deflate=True, garbage=4)
@@ -1367,6 +1375,25 @@ class PDFGenerator:
     # Contract alias for test suite compatibility
     get_document_preview_data = get_document_preview
 
+    @staticmethod
+    def _merge_pdf_files(pdf_paths: list[str], output_path: str) -> str:
+        """Merge a list of PDF file paths into a single print-ready PDF."""
+        merged = fitz.open()
+        try:
+            for p in pdf_paths:
+                if p and os.path.exists(p):
+                    src = fitz.open(p)
+                    try:
+                        merged.insert_pdf(src)
+                    finally:
+                        src.close()
+            out_abs = os.path.abspath(output_path)
+            os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+            merged.save(out_abs, deflate=True, garbage=4)
+            return out_abs
+        finally:
+            merged.close()
+
     def generate_client_dossier(
         self,
         client_data: dict,
@@ -1377,12 +1404,8 @@ class PDFGenerator:
         **kwargs
     ) -> DossierResult:
         """
-        Generate all three regulatory documents into the modular client dossier folder:
-        - annex1.pdf: Equipment declaration (Official Gazette #54 Page 18)
-        - annex5.pdf: Security clearance questionnaire (Official Gazette #54 Page 21)
-        - pv_reception.pdf: Delivery & installation receipt with exact camera serials
-        Outputs to: <selected_root>/<Client_Name>/1er dossier/
-        Initializes empty extensible slot: <selected_root>/<Client_Name>/2eme dossier/
+        Generate all 1er dossier regulatory documents + merged print-ready PDF into:
+        <selected_root>/<Client_Name>/1er dossier/
         """
         purchases_list = list(purchases) if purchases else []
         client = self._prepare_client_data(client_data)
@@ -1402,13 +1425,17 @@ class PDFGenerator:
         p5 = os.path.join(client_dir, "annex5.pdf")
         p_agree = os.path.join(client_dir, "agreement.pdf")
         p_pv = os.path.join(client_dir, "pv_reception.pdf")
+        p_merged = os.path.join(client_dir, "dossier_complet_1er.pdf")
 
         self.generate_annex1(client, purchases_list, output_name=p1)
         self.generate_annex5(client, purchases_list, output_name=p5)
         self.generate_installer_agreement(client, purchases_list, output_path=p_agree)
         self.generate_pv_pose(client, purchases_list, output_path=p_pv)
+        self._merge_pdf_files([p1, p5, p_agree, p_pv], p_merged)
 
-        return DossierResult(client_dir, p1, p5, pv_reception=p_pv, agreement=p_agree)
+        res = DossierResult(client_dir, p1, p5, pv_reception=p_pv, agreement=p_agree)
+        res._dict["merged_pdf"] = p_merged
+        return res
 
     def generate_facture_serials(
         self,
@@ -1670,10 +1697,12 @@ class PDFGenerator:
         p3 = os.path.join(client_dir, "annex3.pdf")
         p8 = os.path.join(client_dir, "annex8.pdf")
         p_pv = os.path.join(client_dir, "facture numero de serie.pdf")
+        p_merged = os.path.join(client_dir, "dossier_complet_2eme.pdf")
 
         self.generate_annex3(client, purchases_list, output_name=p3)
         self.generate_annex8(client, purchases_list, output_name=p8)
         self.generate_facture_serials(client, purchases_list, output_path=p_pv)
+        self._merge_pdf_files([p3, p8, p_pv], p_merged)
 
         return {
             "success": True,
@@ -1683,7 +1712,8 @@ class PDFGenerator:
             "annex3": p3,
             "annex8": p8,
             "pv_reception": p_pv,
-            "files": ["annex3.pdf", "annex8.pdf", "facture numero de serie.pdf"],
+            "merged_pdf": p_merged,
+            "files": ["annex3.pdf", "annex8.pdf", "facture numero de serie.pdf", "dossier_complet_2eme.pdf"],
             "client_name": client.get("full_name") or client.get("company_name")
         }
 

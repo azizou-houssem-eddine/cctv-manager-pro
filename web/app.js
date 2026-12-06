@@ -347,7 +347,36 @@ const TRANSLATIONS = {
         equipment_saved: "Équipement enregistré avec succès.",
         equipment_updated: "Équipement mis à jour avec succès.",
         equipment_deleted: "Équipement supprimé.",
-        confirm_delete_equipment: "Voulez-vous vraiment supprimer cet équipement ?"
+        confirm_delete_equipment: "Voulez-vous vraiment supprimer cet équipement ?",
+        tab_equipment: "Caméras",
+        inline_eq_hint: "Ajoutez les modèles de caméras dès la création du client (numéros de série optionnels).",
+        add_to_list_btn: "Ajouter à la liste",
+        duplicate_client: "Dupliquer",
+        client_duplicated_hint: "Données copiées ! Saisissez le nouveau N° de pièce / adresse puis enregistrez.",
+        btn_merged_pdf: "PDF Complet",
+        view_merged_pdf: "PDF Complet (Impression)",
+        status_all: "Tous",
+        status_draft: "Brouillon",
+        status_dossier1_ready: "1er Dossier Prêt",
+        status_awaiting_serials: "Attente N° Série",
+        status_dossier2_ready: "2ème Dossier Prêt",
+        missing_serials_warn: "Attention : {count} caméra(s) n'ont pas encore de numéro de série. Voulez-vous générer le 2ème Dossier quand même ?",
+        attachments_title: "Pièces Jointes (CNI / RC / Docs)",
+        attachments_drop_hint: "Glissez-déposez des fichiers (PDF, JPG, PNG) ou cliquez pour ajouter",
+        no_attachments: "Aucune pièce jointe",
+        attachment_added: "Pièce jointe ajoutée !",
+        attachment_deleted: "Pièce jointe supprimée.",
+        confirm_delete_attachment: "Supprimer cette pièce jointe ?",
+        installer_commercial_title: "Informations Commerciales (Facture N° Série)",
+        installer_activity: "Activité Commerciale",
+        installer_address: "Adresse Commerciale",
+        installer_rc: "N° RC",
+        installer_nif: "NIF",
+        installer_nis: "NIS",
+        installer_ai: "N.A° (Article d'Imposition)",
+        installer_rib: "RIB Bancaire",
+        update_available_msg: "Nouvelle version {version} disponible !",
+        btn_download_update: "Télécharger"
     },
     ar: {
         nav_inventory: "المخزون",
@@ -691,7 +720,36 @@ const TRANSLATIONS = {
         equipment_saved: "تم حفظ المعدات بنجاح.",
         equipment_updated: "تم تحديث المعدات بنجاح.",
         equipment_deleted: "تم حذف المعدات.",
-        confirm_delete_equipment: "هل أنت متأكد أنك تريد حذف هذه المعدات؟"
+        confirm_delete_equipment: "هل أنت متأكد أنك تريد حذف هذه المعدات؟",
+        tab_equipment: "الكاميرات",
+        inline_eq_hint: "أضف طرازات الكاميرات عند إنشاء العميل (أرقام التسلسلي اختيارية).",
+        add_to_list_btn: "إضافة إلى القائمة",
+        duplicate_client: "نسخ",
+        client_duplicated_hint: "تم نسخ البيانات! أدخل رقم الوثيقة / العنوان الجديد ثم احفظ.",
+        btn_merged_pdf: "ملف PDF الكامل",
+        view_merged_pdf: "ملف PDF الكامل (للطباعة)",
+        status_all: "الكل",
+        status_draft: "مسودة",
+        status_dossier1_ready: "الملف الأول جاهز",
+        status_awaiting_serials: "في انتظار الرقم التسلسلي",
+        status_dossier2_ready: "الملف الثاني جاهز",
+        missing_serials_warn: "تنبيه: {count} كاميرا(ات) ليس لها رقم تسلسلي بعد. هل تريد إنشاء الملف الثاني على أي حال؟",
+        attachments_title: "المرفقات (بطاقة التعريف / السجل التجاري / الوثائق)",
+        attachments_drop_hint: "قم بسحب وإفلات الملفات (PDF, JPG, PNG) أو انقر للإضافة",
+        no_attachments: "لا توجد مرفقات",
+        attachment_added: "تمت إضافة المرفق!",
+        attachment_deleted: "تم حذف المرفق.",
+        confirm_delete_attachment: "هل تريد حذف هذا المرفق؟",
+        installer_commercial_title: "المعلومات التجارية (فاتورة / رقم تسلسلي)",
+        installer_activity: "النشاط التجاري",
+        installer_address: "العنوان التجاري",
+        installer_rc: "رقم السجل التجاري",
+        installer_nif: "الرقم الضريبي",
+        installer_nis: "رقم التعريف الإحصائي",
+        installer_ai: "رقم المادة الضريبية",
+        installer_rib: "الحساب البنكي (RIB)",
+        update_available_msg: "يتوفر إصدار جديد {version}!",
+        btn_download_update: "تحميل"
     }
 };
 
@@ -2094,16 +2152,100 @@ async function deleteModel(id) {
 
 // --- Clients Management & Ergonomic Sub-Tabs ---
 let currentClientFormTab = "identity";
+let clientStatusFilter = "all";
+let stagedClientEquipment = [];
 
 function setClientFormTab(tabName) {
     currentClientFormTab = tabName;
-    const tabs = ["identity", "documents", "corporate", "logistics"];
-    tabs.forEach(t => {
-        const btn = document.getElementById(`subtabBtn_${t}`);
-        const pane = document.getElementById(`subtabPane_${t}`);
-        if (btn) btn.classList.toggle("active", t === tabName);
-        if (pane) pane.classList.toggle("active", t === tabName);
+    const tabs = ["identity", "documents", "corporate", "logistics", "equipment"];
+    tabs.forEach(tb => {
+        const btn = document.getElementById(`subtabBtn_${tb}`);
+        const pane = document.getElementById(`subtabPane_${tb}`);
+        if (btn) btn.classList.toggle("active", tb === tabName);
+        if (pane) pane.classList.toggle("active", tb === tabName);
     });
+}
+
+function setClientStatusFilter(status) {
+    clientStatusFilter = status || "all";
+    document.querySelectorAll("#clientStatusFilterBar .filter-pill").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-cstatus") === clientStatusFilter);
+    });
+    renderClientsTable();
+}
+
+function getEffectiveClientStatus(c) {
+    const raw = c.dossier_status || "draft";
+    if (raw === "dossier2_ready") return "dossier2_ready";
+    if (raw === "awaiting_serials" || (raw === "dossier1_ready" && (c.missing_serials_count || 0) > 0)) {
+        return "awaiting_serials";
+    }
+    return raw;
+}
+
+function getStatusBadgeHtml(status) {
+    const map = {
+        draft: { cls: "", key: "status_draft" },
+        dossier1_ready: { cls: "badge-info", key: "status_dossier1_ready" },
+        awaiting_serials: { cls: "badge-warning", key: "status_awaiting_serials" },
+        dossier2_ready: { cls: "badge-success", key: "status_dossier2_ready" }
+    };
+    const meta = map[status] || map.draft;
+    return `<span class="badge ${meta.cls}" style="font-size: 11px; white-space: nowrap;">${t(meta.key)}</span>`;
+}
+
+function addInlineEquipmentToForm() {
+    const modelEl = document.getElementById("cf_eq_model");
+    const qtyEl = document.getElementById("cf_eq_qty");
+    const desigEl = document.getElementById("cf_eq_desig");
+    const snEl = document.getElementById("cf_eq_serials");
+    if (!modelEl) return;
+
+    const modelName = modelEl.value.trim();
+    if (!modelName) {
+        showToast(t("direct_model_label"), "error");
+        modelEl.focus();
+        return;
+    }
+    const sns = parseDirectSerials(snEl ? snEl.value : "");
+    const qty = Math.max(parseInt(qtyEl ? qtyEl.value : "1", 10) || 1, sns.length || 1);
+    const desig = (desigEl ? desigEl.value.trim() : "") || "كاميرا مراقبة";
+
+    stagedClientEquipment.push({
+        model_name: modelName,
+        quantity: qty,
+        equipment_designation: desig,
+        serial_numbers: sns
+    });
+    modelEl.value = "";
+    if (qtyEl) qtyEl.value = "1";
+    if (snEl) snEl.value = "";
+    renderInlineEquipmentList();
+    modelEl.focus();
+}
+
+function removeInlineEquipment(idx) {
+    stagedClientEquipment.splice(idx, 1);
+    renderInlineEquipmentList();
+}
+
+function renderInlineEquipmentList() {
+    const container = document.getElementById("cf_eq_staged_list");
+    if (!container) return;
+    if (stagedClientEquipment.length === 0) {
+        container.innerHTML = "";
+        return;
+    }
+    container.innerHTML = stagedClientEquipment.map((item, idx) => `
+        <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border: 1px solid var(--color-border); border-radius: 8px; background: #f8fafc; font-size: 12px;">
+            <div>
+                <strong>${_escapeHtml(item.model_name)}</strong>
+                <span class="badge badge-info" style="margin: 0 6px;">×${item.quantity}</span>
+                <span style="color: var(--color-text-muted);">${item.serial_numbers.length > 0 ? `${item.serial_numbers.length} N° série` : t('no_serials_yet')}</span>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm" onclick="removeInlineEquipment(${idx})" style="padding: 2px 7px;">✕</button>
+        </div>
+    `).join("");
 }
 
 function startNewClientRegistration() {
@@ -2120,46 +2262,14 @@ async function loadClientsTable() {
     const search = document.getElementById("clientSearchInput")?.value || "";
     try {
         const res = await window.pywebview.api.get_clients(search);
-        const tbody = document.querySelector("#clientsTable tbody");
-        tbody.innerHTML = "";
-
         if (!res.success || res.data.length === 0) {
-            tbody.innerHTML = `<tr class="empty-row"><td colspan="5">Aucun client trouvé</td></tr>`;
-            document.getElementById("clientsCountBadge").textContent = "0 clients";
+            clientsList = [];
+            renderClientsTable();
             updateClientActionButtons(null);
             return;
         }
-
         clientsList = res.data;
-        document.getElementById("clientsCountBadge").textContent = `${clientsList.length} clients`;
-
-        clientsList.forEach(c => {
-            const tr = document.createElement("tr");
-            tr.id = `client-row-${c.id}`;
-            if (selectedClientId === c.id) tr.classList.add("selected");
-
-            const displayName = c.full_name || c.company_name || `Client #${c.id}`;
-            const secondaryName = (c.company_name && c.full_name && c.company_name !== c.full_name) 
-                ? `<div style="font-size: 11px; color: var(--color-text-muted); font-weight: 500;">🏢 ${c.company_name}</div>` 
-                : '';
-            const camCount = c.camera_count || 0;
-
-            tr.innerHTML = `
-                <td style="font-family: var(--font-mono); font-weight: 700; color: var(--color-text-secondary);">${c.id}</td>
-                <td>
-                    <div style="font-weight: 700; color: var(--color-text-primary);">${displayName}</div>
-                    ${secondaryName}
-                </td>
-                <td>${c.phone ? `<span style="font-family: var(--font-mono); font-size: 12.5px;">${c.phone}</span>` : '—'}</td>
-                <td style="font-family: var(--font-mono); font-weight: 600; font-size: 12px;">${c.doc_number || '—'}</td>
-                <td style="text-align: center;"><span class="badge ${camCount > 0 ? 'badge-success' : ''}">${camCount}</span></td>
-            `;
-
-            tr.title = currentLang === 'ar' ? 'انقر مرتين لتعديل بيانات العميل' : 'Double-cliquez pour modifier le client';
-            tr.addEventListener("click", () => selectClient(c.id));
-            tr.addEventListener("dblclick", () => editSelectedClient());
-            tbody.appendChild(tr);
-        });
+        renderClientsTable();
 
         if (selectedClientId) {
             const clientStillExists = clientsList.find(c => c.id === selectedClientId);
@@ -2171,6 +2281,66 @@ async function loadClientsTable() {
         }
     } catch (err) {
         console.error(err);
+    }
+}
+
+function renderClientsTable() {
+    const tbody = document.querySelector("#clientsTable tbody");
+    if (!tbody) return;
+    tbody.innerHTML = "";
+
+    const filtered = clientStatusFilter === "all"
+        ? clientsList
+        : clientsList.filter(c => getEffectiveClientStatus(c) === clientStatusFilter);
+
+    const badgeEl = document.getElementById("clientsCountBadge");
+    if (badgeEl) badgeEl.textContent = `${filtered.length} clients`;
+
+    if (filtered.length === 0) {
+        tbody.innerHTML = `<tr class="empty-row"><td colspan="5">Aucun client trouvé</td></tr>`;
+        return;
+    }
+
+    filtered.forEach(c => {
+        const tr = document.createElement("tr");
+        tr.id = `client-row-${c.id}`;
+        if (selectedClientId === c.id) tr.classList.add("selected");
+
+        const displayName = c.full_name || c.company_name || `Client #${c.id}`;
+        const secondaryName = (c.company_name && c.full_name && c.company_name !== c.full_name) 
+            ? `<div style="font-size: 11px; color: var(--color-text-muted); font-weight: 500;">🏢 ${_escapeHtml(c.company_name)}</div>` 
+            : '';
+        const camCount = c.camera_count || 0;
+        const effStatus = getEffectiveClientStatus(c);
+
+        tr.innerHTML = `
+            <td style="font-family: var(--font-mono); font-weight: 700; color: var(--color-text-secondary);">${c.id}</td>
+            <td>
+                <div style="font-weight: 700; color: var(--color-text-primary);">${_escapeHtml(displayName)}</div>
+                ${secondaryName}
+            </td>
+            <td>${c.phone ? `<span style="font-family: var(--font-mono); font-size: 12.5px;">${_escapeHtml(c.phone)}</span>` : '—'}</td>
+            <td>${getStatusBadgeHtml(effStatus)}</td>
+            <td style="text-align: center;"><span class="badge ${camCount > 0 ? 'badge-success' : ''}">${camCount}</span></td>
+        `;
+
+        tr.title = currentLang === 'ar' ? 'انقر مرتين لتعديل بيانات العميل' : 'Double-cliquez pour modifier le client';
+        tr.addEventListener("click", () => selectClient(c.id));
+        tr.addEventListener("dblclick", () => editSelectedClient());
+        tbody.appendChild(tr);
+    });
+}
+
+async function handleClientStatusChange(clientId, newStatus) {
+    try {
+        const res = await window.pywebview.api.update_client_status(clientId, newStatus);
+        if (res && res.success) {
+            const c = clientsList.find(x => x.id === clientId);
+            if (c) c.dossier_status = newStatus;
+            renderClientsTable();
+        }
+    } catch (err) {
+        showToast(err.toString(), "error");
     }
 }
 
@@ -2195,45 +2365,58 @@ function selectClient(id) {
         const camBadgeClass = camCount > 0 ? "badge-success" : "";
         const camLabel = currentLang === 'ar' ? `${camCount} كاميرات` : `${camCount} caméra(s)`;
 
+        const effStatus = getEffectiveClientStatus(client);
         strip.innerHTML = `
             <div class="strip-icon">👤</div>
-            <div class="strip-details">
-                <div class="strip-name">${displayName}</div>
+            <div class="strip-details" style="flex: 1;">
+                <div class="strip-name">${_escapeHtml(displayName)}</div>
                 <div class="strip-meta">
                     ${docMeta}
                     ${phoneMeta}
                     ${companyMeta}
                     <span class="badge ${camBadgeClass}">📷 ${camLabel}</span>
+                    <select class="form-control form-control-sm" style="width: auto; display: inline-block; padding: 2px 6px; font-size: 11px; height: auto;" onchange="handleClientStatusChange(${client.id}, this.value)">
+                        <option value="draft" ${effStatus === 'draft' ? 'selected' : ''}>${t('status_draft')}</option>
+                        <option value="dossier1_ready" ${effStatus === 'dossier1_ready' ? 'selected' : ''}>${t('status_dossier1_ready')}</option>
+                        <option value="awaiting_serials" ${effStatus === 'awaiting_serials' ? 'selected' : ''}>${t('status_awaiting_serials')}</option>
+                        <option value="dossier2_ready" ${effStatus === 'dossier2_ready' ? 'selected' : ''}>${t('status_dossier2_ready')}</option>
+                    </select>
                 </div>
             </div>
         `;
     }
 
     loadClientEquipment(id);
+    loadClientAttachments(id);
 }
 
 function updateClientActionButtons(id) {
     const disabled = !id;
     const btnEdit = document.getElementById("btnEditClient");
+    const btnDup = document.getElementById("btnDuplicateClient");
     const btnAssign = document.getElementById("btnAssignCam");
     const btnReturn = document.getElementById("btnReturnCam");
     const btnFolder = document.getElementById("btnOpenFolder");
     const btnPreview = document.getElementById("btnPreviewDossier");
     const btnGen1 = document.getElementById("btnGenerateDossier");
     const btnGen2 = document.getElementById("btnGenerateSecondDossier");
+    const btnMerged = document.getElementById("btnGenerateMergedDossier");
     const btnDelete = document.getElementById("btnDeleteClient");
 
     if (btnEdit) btnEdit.disabled = disabled;
+    if (btnDup) btnDup.disabled = disabled;
     if (btnAssign) btnAssign.disabled = disabled;
     if (btnReturn) btnReturn.disabled = disabled;
     if (btnFolder) btnFolder.disabled = disabled;
     if (btnPreview) btnPreview.disabled = disabled;
     if (btnGen1) btnGen1.disabled = disabled;
     if (btnGen2) btnGen2.disabled = disabled;
+    if (btnMerged) btnMerged.disabled = disabled;
     if (btnDelete) btnDelete.disabled = disabled;
 
     if (!id) {
         hideClientEquipmentTray();
+        hideClientAttachmentsTray();
         const strip = document.getElementById("selectedClientStrip");
         if (strip) {
             strip.className = "selected-client-strip empty";
@@ -2393,6 +2576,123 @@ async function loadClientEquipment(clientId) {
     }
 }
 
+// --- Client Attachments Tray ---
+let isAttachmentsTrayExpanded = false;
+
+function toggleClientAttachmentsTray() {
+    const body = document.getElementById("clientAttachmentsBody");
+    const chev = document.getElementById("clientAttachmentsChevron");
+    if (!body) return;
+    isAttachmentsTrayExpanded = !isAttachmentsTrayExpanded;
+    body.style.display = isAttachmentsTrayExpanded ? "block" : "none";
+    if (chev) chev.style.transform = isAttachmentsTrayExpanded ? "rotate(180deg)" : "rotate(0deg)";
+}
+
+function hideClientAttachmentsTray() {
+    const tray = document.getElementById("clientAttachmentsTray");
+    const body = document.getElementById("clientAttachmentsBody");
+    if (tray) tray.style.display = "none";
+    if (body) body.style.display = "none";
+    isAttachmentsTrayExpanded = false;
+}
+
+async function loadClientAttachments(clientId) {
+    const tray = document.getElementById("clientAttachmentsTray");
+    const listEl = document.getElementById("clientAttachmentsList");
+    const badge = document.getElementById("clientAttachmentsCountBadge");
+    if (!tray || !listEl) return;
+
+    if (!clientId) {
+        hideClientAttachmentsTray();
+        return;
+    }
+    tray.style.display = "block";
+    try {
+        const res = await window.pywebview.api.list_client_attachments(clientId);
+        const files = (res && res.success && res.data) ? res.data : [];
+        if (badge) {
+            badge.textContent = files.length;
+            badge.className = "badge " + (files.length > 0 ? "badge-info" : "");
+        }
+        if (files.length === 0) {
+            listEl.innerHTML = `<div style="font-size: 12px; color: var(--color-text-muted); text-align: center; padding: 4px;">${t('no_attachments')}</div>`;
+            return;
+        }
+        listEl.innerHTML = "";
+        files.forEach(f => {
+            const row = document.createElement("div");
+            row.style.cssText = "display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border: 1px solid var(--color-border); border-radius: 8px; background: #f8fafc; font-size: 12px;";
+            row.innerHTML = `
+                <div style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 65%;">
+                    <strong>📄 ${_escapeHtml(f.name)}</strong>
+                    <span style="color: var(--color-text-muted); font-size: 11px; margin-left: 6px;">(${f.size_kb} KB)</span>
+                </div>
+                <div style="display: flex; gap: 4px;">
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px;" onclick="openClientAttachment(${JSON.stringify(f.name).replace(/"/g, '&quot;')})">👁️</button>
+                    <button type="button" class="btn btn-danger btn-sm" style="padding: 2px 8px; font-size: 11px;" onclick="deleteClientAttachment(${JSON.stringify(f.name).replace(/"/g, '&quot;')})">✕</button>
+                </div>
+            `;
+            listEl.appendChild(row);
+        });
+    } catch (err) {
+        console.error(err);
+    }
+}
+
+function handleClientAttachmentDrop(e) {
+    e.preventDefault();
+    const dz = document.getElementById("clientAttachmentDropzone");
+    if (dz) dz.style.borderColor = "var(--color-border)";
+    if (e.dataTransfer && e.dataTransfer.files) {
+        handleClientAttachmentFiles(e.dataTransfer.files);
+    }
+}
+
+async function handleClientAttachmentFiles(fileList) {
+    if (!selectedClientId || !fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    for (const file of files) {
+        await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = async (ev) => {
+                try {
+                    const res = await window.pywebview.api.add_client_attachment(selectedClientId, file.name, ev.target.result);
+                    if (res && res.success) {
+                        showToast(`${t('attachment_added')} (${file.name})`, "success");
+                    } else {
+                        showToast((res && res.error) || "Erreur d'ajout", "error");
+                    }
+                } catch (err) {
+                    showToast(err.toString(), "error");
+                }
+                resolve();
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+    const inp = document.getElementById("clientAttachmentFileInput");
+    if (inp) inp.value = "";
+    isAttachmentsTrayExpanded = true;
+    const body = document.getElementById("clientAttachmentsBody");
+    if (body) body.style.display = "block";
+    loadClientAttachments(selectedClientId);
+}
+
+async function openClientAttachment(filename) {
+    if (!selectedClientId) return;
+    await window.pywebview.api.open_client_attachment(selectedClientId, filename);
+}
+
+async function deleteClientAttachment(filename) {
+    if (!selectedClientId) return;
+    if (!confirm(t("confirm_delete_attachment"))) return;
+    const res = await window.pywebview.api.delete_client_attachment(selectedClientId, filename);
+    if (res && res.success) {
+        showToast(t("attachment_deleted"), "success");
+        loadClientAttachments(selectedClientId);
+    }
+}
+
 const REQUIRED_ANNEX5_FIELDS = [
     "cf_full_name",
     "cf_father_name",
@@ -2461,9 +2761,27 @@ function resetClientForm() {
     document.getElementById("cf_import_country").value = "الجزائر";
     document.getElementById("cf_transport_method").value = "بحري / جوي";
     document.getElementById("cf_security_conditions").value = "حراسة ونظام إنذار ومراقبة 24/24";
+    stagedClientEquipment = [];
+    renderInlineEquipmentList();
     setClientFormTab("identity");
     updateClientFormTitle();
     updateDossierCompleteness();
+}
+
+async function duplicateSelectedClient() {
+    if (!selectedClientId) return;
+    await editSelectedClient();
+    document.getElementById("clientIdInput").value = "";
+    document.getElementById("cf_doc_number").value = "";
+    document.getElementById("cf_storage_location").value = "";
+    stagedClientEquipment = [];
+    renderInlineEquipmentList();
+    updateClientFormTitle();
+    updateDossierCompleteness();
+    setClientFormTab("documents");
+    const docInp = document.getElementById("cf_doc_number");
+    if (docInp) docInp.focus();
+    showToast(t("client_duplicated_hint"), "info");
 }
 
 async function editSelectedClient() {
@@ -2576,27 +2894,45 @@ async function handleClientSubmit(e) {
     const saveBtn = document.getElementById("btnSaveClient");
     if (saveBtn) saveBtn.disabled = true;
 
+    // Capture any typed inline equipment not yet clicked into staged list
+    const pendingModel = document.getElementById("cf_eq_model")?.value.trim();
+    if (pendingModel) {
+        addInlineEquipmentToForm();
+    }
+    const itemsToSave = [...stagedClientEquipment];
+
     try {
         let res;
+        let savedCid = null;
         if (editId) {
             res = await window.pywebview.api.update_client(editId, data);
             if (res.success) {
+                savedCid = parseInt(editId, 10);
+                for (const eq of itemsToSave) {
+                    await window.pywebview.api.add_client_equipment(savedCid, eq);
+                }
                 showToast(t('client_updated'), "success");
                 resetClientForm();
+                await loadModels();
                 await loadClientsTable();
                 loadDashboard();
-                selectClient(parseInt(editId, 10));
+                selectClient(savedCid);
             } else {
                 showToast(res.error || "Erreur de mise à jour", "error");
             }
         } else {
             res = await window.pywebview.api.save_client(data);
             if (res.success) {
+                savedCid = res.id;
+                for (const eq of itemsToSave) {
+                    await window.pywebview.api.add_client_equipment(savedCid, eq);
+                }
                 showToast(t('client_saved'), "success");
                 resetClientForm();
+                await loadModels();
                 await loadClientsTable();
                 loadDashboard();
-                selectClient(res.id);
+                selectClient(savedCid);
             } else {
                 showToast(res.error || "Erreur d'enregistrement", "error");
             }
@@ -2981,6 +3317,58 @@ function updateDossierModalButtons(isSecond = false) {
             </button>
         `;
     }
+    const btnMerged = document.getElementById("btnOpenMergedPdf");
+    if (btnMerged) {
+        btnMerged.style.display = (lastGeneratedDossier && lastGeneratedDossier.merged_pdf) ? "inline-flex" : "none";
+    }
+}
+
+async function openMergedPdf() {
+    if (lastGeneratedDossier && lastGeneratedDossier.merged_pdf) {
+        await window.pywebview.api.open_file(lastGeneratedDossier.merged_pdf);
+    }
+}
+
+async function _confirmSecondDossierSerialsReady(clientId) {
+    try {
+        const res = await window.pywebview.api.get_client(clientId);
+        if (res && res.success) {
+            const missing = (res.cameras || []).filter(c => !(c.serial_number || "").trim()).length;
+            if (missing > 0) {
+                const msg = t("missing_serials_warn").replace("{count}", missing);
+                if (!confirm(msg)) {
+                    isEquipmentTrayExpanded = true;
+                    loadClientEquipment(clientId);
+                    return false;
+                }
+            }
+        }
+    } catch (e) {}
+    return true;
+}
+
+async function generateMergedForSelectedClient() {
+    if (!selectedClientId) return;
+    if (currentDossierMode === 2) {
+        const ok = await _confirmSecondDossierSerialsReady(selectedClientId);
+        if (!ok) return;
+    }
+    const btn = document.getElementById("btnGenerateMergedDossier");
+    if (btn) btn.disabled = true;
+    try {
+        const res = await window.pywebview.api.generate_merged_dossier(selectedClientId, currentDossierMode);
+        if (res && res.success) {
+            lastGeneratedDossier = res;
+            showToast(t("view_merged_pdf"), "success");
+            await loadClientsTable();
+        } else {
+            showToast((res && res.error) || "Erreur de génération", "error");
+        }
+    } catch (err) {
+        showToast(err.toString(), "error");
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 
 async function openAgreementPdf() {
@@ -3004,6 +3392,7 @@ async function generateDossierForSelectedClient() {
             updateDossierModalButtons(false);
             openModal("dossierModal");
             showToast(currentLang === 'ar' ? "تم إنشاء الملف الأول بنجاح !" : "1er Dossier généré avec succès !", "success");
+            await loadClientsTable();
         } else {
             showToast(res.error || "Erreur de génération", "error");
         }
@@ -3017,6 +3406,9 @@ async function generateDossierForSelectedClient() {
 
 async function generateSecondDossierForSelectedClient() {
     if (!selectedClientId) return;
+    const ready = await _confirmSecondDossierSerialsReady(selectedClientId);
+    if (!ready) return;
+
     const btn = document.getElementById("btnGenerateSecondDossier");
     btn.disabled = true;
     const originalText = btn.innerHTML;
@@ -3030,6 +3422,7 @@ async function generateSecondDossierForSelectedClient() {
             updateDossierModalButtons(true);
             openModal("dossierModal");
             showToast(currentLang === 'ar' ? "تم إنشاء الملف الثاني (الملحق 3 و 8) بنجاح !" : "2ème Dossier généré avec succès !", "success");
+            await loadClientsTable();
         } else {
             showToast(res.error || "Erreur de génération", "error");
         }
@@ -3471,6 +3864,21 @@ async function loadInstallerProfile() {
             const dateInp = document.getElementById("inst_accreditation_date");
             if (dateInp) dateInp.value = p.accreditation_date || "";
 
+            const actInp = document.getElementById("inst_activity");
+            if (actInp) actInp.value = p.activity || "";
+            const addrInp = document.getElementById("inst_address");
+            if (addrInp) addrInp.value = p.address || "";
+            const rcInp = document.getElementById("inst_rc");
+            if (rcInp) rcInp.value = p.rc || "";
+            const nifInp = document.getElementById("inst_nif");
+            if (nifInp) nifInp.value = p.nif || "";
+            const nisInp = document.getElementById("inst_nis");
+            if (nisInp) nisInp.value = p.nis || "";
+            const aiInp = document.getElementById("inst_ai");
+            if (aiInp) aiInp.value = p.ai || "";
+            const ribInp = document.getElementById("inst_rib");
+            if (ribInp) ribInp.value = p.rib || "";
+
             const enChk = document.getElementById("inst_seal_enabled");
             if (enChk) enChk.checked = p.enabled !== false;
 
@@ -3655,6 +4063,13 @@ async function handleSaveInstallerProfile() {
             installer_name: instName,
             phone: instPhone,
             city: instCity,
+            activity: document.getElementById("inst_activity")?.value || "",
+            address: document.getElementById("inst_address")?.value || "",
+            rc: document.getElementById("inst_rc")?.value || "",
+            nif: document.getElementById("inst_nif")?.value || "",
+            nis: document.getElementById("inst_nis")?.value || "",
+            ai: document.getElementById("inst_ai")?.value || "",
+            rib: document.getElementById("inst_rib")?.value || "",
             accreditation_ref: instRef,
             accreditation_date: instDate,
             agreement_doc_b64: installerAgreementDocB64,
@@ -4089,6 +4504,34 @@ async function finishOnboarding() {
     }
 }
 
+// --- GitHub Auto-Update Notifier ---
+let latestUpdateUrl = "";
+
+async function checkForAppUpdates() {
+    if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.check_for_updates) return;
+    try {
+        const res = await window.pywebview.api.check_for_updates();
+        if (res && res.success && res.update_available && res.release_url) {
+            latestUpdateUrl = res.release_url;
+            const banner = document.getElementById("updateNotifierBanner");
+            const txt = document.getElementById("updateNotifierText");
+            if (txt) txt.textContent = t("update_available_msg").replace("{version}", `v${res.latest_version}`);
+            if (banner) banner.style.display = "flex";
+        }
+    } catch (e) {}
+}
+
+async function openUpdateReleaseUrl() {
+    if (latestUpdateUrl && window.pywebview?.api?.open_external_url) {
+        await window.pywebview.api.open_external_url(latestUpdateUrl);
+    }
+}
+
+function dismissUpdateBanner() {
+    const banner = document.getElementById("updateNotifierBanner");
+    if (banner) banner.style.display = "none";
+}
+
 // --- App Bootstrapping ---
 window.addEventListener("pywebviewready", async () => {
     // 0. System Initialization & Licensing Check
@@ -4180,6 +4623,9 @@ window.addEventListener("pywebviewready", async () => {
         loadBackupStatus();
         loadInstallerProfile();
     }, 100);
+
+    // 4. Non-blocking GitHub update check
+    setTimeout(checkForAppUpdates, 2500);
 });
 
 // Fallback for standalone browser testing / inspection

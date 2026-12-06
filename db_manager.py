@@ -203,6 +203,7 @@ class DatabaseManager:
                 passport_issuer TEXT,
                 passport_issue_date TEXT,
                 passport_expiry_date TEXT,
+                dossier_status TEXT DEFAULT 'draft',
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
         """)
@@ -301,6 +302,7 @@ class DatabaseManager:
             ("security_conditions", "TEXT"), ("shareholders", "TEXT"),
             ("passport_number", "TEXT"), ("passport_issuer", "TEXT"),
             ("passport_issue_date", "TEXT"), ("passport_expiry_date", "TEXT"),
+            ("dossier_status", "TEXT DEFAULT 'draft'"),
             ("created_at", "DATETIME")
         ]
         for col, typ in cl_cols:
@@ -460,7 +462,28 @@ class DatabaseManager:
                 FROM clients c
                 ORDER BY c.id DESC;
             """)
-        return [dict(row) for row in cursor.fetchall()]
+        rows = [dict(row) for row in cursor.fetchall()]
+
+        # Compute missing_serials_count per client from direct client_equipment
+        cursor.execute("SELECT client_id, quantity, serial_numbers_json FROM client_equipment;")
+        missing_map = {}
+        for eq_row in cursor.fetchall():
+            cid = eq_row["client_id"]
+            qty = max(1, int(eq_row["quantity"] or 1))
+            try:
+                sns = json.loads(eq_row["serial_numbers_json"] or "[]")
+                sn_cnt = len([s for s in sns if str(s).strip()]) if isinstance(sns, list) else 0
+            except Exception:
+                sn_cnt = 0
+            missing = max(0, qty - sn_cnt)
+            if missing > 0:
+                missing_map[cid] = missing_map.get(cid, 0) + missing
+
+        for r in rows:
+            r["missing_serials_count"] = missing_map.get(r["id"], 0)
+            if not r.get("dossier_status"):
+                r["dossier_status"] = "draft"
+        return rows
 
     @synchronized
     def get_client(self, client_id: int) -> dict:
@@ -480,7 +503,8 @@ class DatabaseManager:
             "email", "fax", "profession", "activity_type", "company_name", "company_hq",
             "position", "accreditation_ref", "origin_country", "import_country",
             "transport_method", "storage_location", "security_conditions", "shareholders",
-            "passport_number", "passport_issuer", "passport_issue_date", "passport_expiry_date"
+            "passport_number", "passport_issuer", "passport_issue_date", "passport_expiry_date",
+            "dossier_status"
         ]
         
         present_fields = [f for f in fields if f in client_data]
@@ -508,7 +532,8 @@ class DatabaseManager:
             "email", "fax", "profession", "activity_type", "company_name", "company_hq",
             "position", "accreditation_ref", "origin_country", "import_country",
             "transport_method", "storage_location", "security_conditions", "shareholders",
-            "passport_number", "passport_issuer", "passport_issue_date", "passport_expiry_date"
+            "passport_number", "passport_issuer", "passport_issue_date", "passport_expiry_date",
+            "dossier_status"
         ]
         
         set_clauses = []
@@ -529,6 +554,22 @@ class DatabaseManager:
             self.conn.commit()
             return True
         except (sqlite3.Error, Exception):
+            self.conn.rollback()
+            return False
+
+    @synchronized
+    def update_client_status(self, client_id: int, status: str) -> bool:
+        """Update regulatory dossier workflow status for a client."""
+        allowed = {"draft", "dossier1_ready", "awaiting_serials", "dossier2_ready"}
+        clean = str(status or "draft").strip().lower()
+        if clean not in allowed:
+            clean = "draft"
+        cursor = self.conn.cursor()
+        try:
+            cursor.execute("UPDATE clients SET dossier_status = ? WHERE id = ?;", (clean, int(client_id)))
+            self.conn.commit()
+            return cursor.rowcount > 0
+        except Exception:
             self.conn.rollback()
             return False
 

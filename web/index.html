@@ -75,6 +75,20 @@
 
         <!-- Main Workspace -->
         <main class="main-content">
+            <!-- Auto-Update Notification Banner -->
+            <div id="updateNotifierBanner" style="display: none; margin-bottom: 14px; padding: 10px 16px; border-radius: 12px; background: linear-gradient(90deg, rgba(79,70,229,0.12), rgba(14,165,233,0.12)); border: 1.5px solid rgba(79,70,229,0.35); align-items: center; justify-content: space-between; gap: 12px;">
+                <div style="display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; color: var(--color-text-primary);">
+                    <span>🚀</span>
+                    <span id="updateNotifierText">Nouvelle version disponible !</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="openUpdateReleaseUrl()">
+                        <span>⬇️</span> <span data-i18n="btn_download_update">Télécharger</span>
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="dismissUpdateBanner()" title="Fermer">✕</button>
+                </div>
+            </div>
+
             <!-- Toast Notifications Area -->
             <div id="toastContainer" class="toast-container"></div>
 
@@ -534,14 +548,33 @@
                             </div>
                         </div>
 
+                        <!-- Client Dossier Status Filter Pills -->
+                        <div class="status-filter-pills" id="clientStatusFilterBar" style="margin-bottom: 10px; flex-wrap: wrap;">
+                            <button type="button" class="filter-pill active" data-cstatus="all" onclick="setClientStatusFilter('all')">
+                                <span data-i18n="status_all">Tous</span>
+                            </button>
+                            <button type="button" class="filter-pill" data-cstatus="draft" onclick="setClientStatusFilter('draft')">
+                                <span data-i18n="status_draft">Brouillon</span>
+                            </button>
+                            <button type="button" class="filter-pill" data-cstatus="dossier1_ready" onclick="setClientStatusFilter('dossier1_ready')">
+                                <span data-i18n="status_dossier1_ready">1er Dossier Prêt</span>
+                            </button>
+                            <button type="button" class="filter-pill" data-cstatus="awaiting_serials" onclick="setClientStatusFilter('awaiting_serials')">
+                                <span data-i18n="status_awaiting_serials">Attente N° Série</span>
+                            </button>
+                            <button type="button" class="filter-pill" data-cstatus="dossier2_ready" onclick="setClientStatusFilter('dossier2_ready')">
+                                <span data-i18n="status_dossier2_ready">2ème Dossier Prêt</span>
+                            </button>
+                        </div>
+
                         <div class="table-wrapper directory-wrapper">
                             <table class="data-table" id="clientsTable">
                                 <thead>
                                     <tr>
-                                        <th style="width: 48px;">ID</th>
+                                        <th style="width: 44px;">ID</th>
                                         <th data-i18n="full_name">Nom / Entreprise</th>
                                         <th data-i18n="phone">Téléphone</th>
-                                        <th data-i18n="doc_num">N° Document</th>
+                                        <th data-i18n="status">État</th>
                                         <th data-i18n="cameras" style="text-align: center;">Caméras</th>
                                     </tr>
                                 </thead>
@@ -592,6 +625,9 @@
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
                                         <span data-i18n="second_dossier">2ème Dossier (PDF)</span>
                                     </button>
+                                    <button id="btnGenerateMergedDossier" class="btn btn-accent btn-sm" onclick="generateMergedForSelectedClient()" disabled title="Générer et ouvrir un seul PDF prêt à imprimer">
+                                        <span>🖨️</span> <span data-i18n="btn_merged_pdf">PDF Complet</span>
+                                    </button>
                                 </div>
                             </div>
 
@@ -602,6 +638,9 @@
                                     <button id="btnEditClient" class="btn btn-secondary btn-sm" onclick="editSelectedClient()" disabled>
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                                         <span data-i18n="edit">Modifier</span>
+                                    </button>
+                                    <button id="btnDuplicateClient" class="btn btn-secondary btn-sm" onclick="duplicateSelectedClient()" disabled title="Créer un nouveau client à partir de celui-ci">
+                                        <span>📋</span> <span data-i18n="duplicate_client">Dupliquer</span>
                                     </button>
                                     <button id="btnOpenFolder" class="btn btn-secondary btn-sm" onclick="openSelectedClientFolder()" disabled>
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
@@ -652,6 +691,30 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Collapsible Client Attachments Tray (CNI / RC / Docs) -->
+                        <div id="clientAttachmentsTray" class="client-equipment-tray" style="display: none; margin-top: 12px; border: 1.5px solid var(--color-border); border-radius: 12px; background: #ffffff; overflow: hidden;">
+                            <div class="tray-header flex-between" onclick="toggleClientAttachmentsTray()" style="cursor: pointer; padding: 10px 16px; background: #f8fafc; border-bottom: 1px solid var(--color-border);">
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                    <span style="font-size: 15px;">📎</span>
+                                    <strong style="font-size: 13px;" data-i18n="attachments_title">Pièces Jointes (CNI / RC / Docs)</strong>
+                                    <span id="clientAttachmentsCountBadge" class="badge">0</span>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                    <input type="file" id="clientAttachmentFileInput" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx" style="display: none;" onchange="handleClientAttachmentFiles(event.target.files)">
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); document.getElementById('clientAttachmentFileInput').click();" style="padding: 4px 10px; font-size: 11.5px;">
+                                        <span>➕</span> <span data-i18n="add_equipment_btn">Ajouter</span>
+                                    </button>
+                                    <span id="clientAttachmentsChevron" style="font-size: 11px; color: var(--color-text-muted); transition: transform 0.2s ease;">▼</span>
+                                </div>
+                            </div>
+                            <div id="clientAttachmentsBody" style="display: none; padding: 12px 16px;">
+                                <div id="clientAttachmentDropzone" onclick="document.getElementById('clientAttachmentFileInput').click()" ondragover="event.preventDefault(); this.style.borderColor='var(--color-accent-primary)';" ondragleave="this.style.borderColor='var(--color-border)';" ondrop="handleClientAttachmentDrop(event)" style="border: 1.5px dashed var(--color-border); border-radius: 10px; padding: 10px; text-align: center; cursor: pointer; font-size: 12px; color: var(--color-text-secondary); margin-bottom: 10px; background: #f8fafc;">
+                                    <span>📄</span> <span data-i18n="attachments_drop_hint">Glissez-déposez des fichiers (PDF, JPG, PNG) ou cliquez pour ajouter</span>
+                                </div>
+                                <div id="clientAttachmentsList" style="display: flex; flex-direction: column; gap: 6px;"></div>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Client Form (Segmented Tabbed Panel) -->
@@ -689,6 +752,9 @@
                             </button>
                             <button type="button" class="client-subtab-btn" id="subtabBtn_logistics" onclick="setClientFormTab('logistics')">
                                 <span>🚚</span> <span data-i18n="tab_logistics">Logistique</span>
+                            </button>
+                            <button type="button" class="client-subtab-btn" id="subtabBtn_equipment" onclick="setClientFormTab('equipment')">
+                                <span>📷</span> <span data-i18n="tab_equipment">Caméras</span>
                             </button>
                         </div>
 
@@ -852,6 +918,43 @@
                                 </div>
                                 <div class="form-stepper-nav">
                                     <button type="button" class="btn btn-secondary btn-sm" onclick="setClientFormTab('corporate')">
+                                        ⬅ <span data-i18n="step_prev">Précédent</span>
+                                    </button>
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="setClientFormTab('equipment')">
+                                        <span data-i18n="step_next">Suivant</span> (📷 Caméras) ➔
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Pane 5: Inline Equipment (Direct on Client Creation) -->
+                            <div class="client-subtab-pane" id="subtabPane_equipment">
+                                <p class="text-muted" style="font-size: 12px; margin: 0 0 10px 0;" data-i18n="inline_eq_hint">Ajoutez les modèles de caméras dès la création du client (numéros de série optionnels).</p>
+                                <div class="form-grid">
+                                    <div class="form-group span-2">
+                                        <label data-i18n="direct_model_label">Modèle de Caméra * (tapez ou choisissez)</label>
+                                        <input type="text" id="cf_eq_model" list="cameraModelsDatalist" class="form-control form-control-sm" autocomplete="off" placeholder="ex: Hikvision DS-2CD2143G2-I">
+                                    </div>
+                                    <div class="form-group">
+                                        <label data-i18n="direct_qty_label">Quantité *</label>
+                                        <input type="number" id="cf_eq_qty" class="form-control form-control-sm" min="1" max="999" value="1">
+                                    </div>
+                                    <div class="form-group">
+                                        <label data-i18n="equip_desig">Désignation (Annexe 1)</label>
+                                        <input type="text" id="cf_eq_desig" class="form-control form-control-sm" value="كاميرا مراقبة">
+                                    </div>
+                                    <div class="form-group span-2">
+                                        <label data-i18n="direct_serials_label">Numéros de Série (optionnel — un par ligne)</label>
+                                        <textarea id="cf_eq_serials" class="form-control form-control-sm" rows="2" placeholder="Optionnel..." style="font-family: var(--font-mono); font-size: 12px;"></textarea>
+                                    </div>
+                                </div>
+                                <div style="margin: 8px 0 12px 0;">
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="addInlineEquipmentToForm()">
+                                        <span>➕</span> <span data-i18n="add_to_list_btn">Ajouter à la liste</span>
+                                    </button>
+                                </div>
+                                <div id="cf_eq_staged_list" style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px;"></div>
+                                <div class="form-stepper-nav">
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="setClientFormTab('logistics')">
                                         ⬅ <span data-i18n="step_prev">Précédent</span>
                                     </button>
                                 </div>
@@ -1018,6 +1121,37 @@
                             <div class="form-group">
                                 <label data-i18n="installer_accreditation_date">Date de l'Agrément</label>
                                 <input type="text" id="inst_accreditation_date" class="form-control form-control-sm" placeholder="ex: 29/04/2025">
+                            </div>
+                            <div class="form-group span-2" style="margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--color-border);">
+                                <strong style="font-size: 12px; color: var(--color-accent-primary);" data-i18n="installer_commercial_title">Informations Commerciales (Facture N° Série)</strong>
+                            </div>
+                            <div class="form-group span-2">
+                                <label data-i18n="installer_activity">Activité Commerciale</label>
+                                <input type="text" id="inst_activity" class="form-control form-control-sm" placeholder="ex: VENTE ET INSTALLATION MATERIEL SENSIBLE">
+                            </div>
+                            <div class="form-group span-2">
+                                <label data-i18n="installer_address">Adresse Commerciale</label>
+                                <input type="text" id="inst_address" class="form-control form-control-sm" placeholder="ex: Rue ..., Ville">
+                            </div>
+                            <div class="form-group">
+                                <label data-i18n="installer_rc">N° RC</label>
+                                <input type="text" id="inst_rc" class="form-control form-control-sm" placeholder="ex: 44/00-3872005A24">
+                            </div>
+                            <div class="form-group">
+                                <label data-i18n="installer_ai">N.A° (Article d'Imposition)</label>
+                                <input type="text" id="inst_ai" class="form-control form-control-sm" placeholder="ex: 44 040 003 665">
+                            </div>
+                            <div class="form-group">
+                                <label data-i18n="installer_nif">NIF</label>
+                                <input type="text" id="inst_nif" class="form-control form-control-sm" placeholder="ex: 199309010172334">
+                            </div>
+                            <div class="form-group">
+                                <label data-i18n="installer_nis">NIS</label>
+                                <input type="text" id="inst_nis" class="form-control form-control-sm" placeholder="ex: 19309010172317604400">
+                            </div>
+                            <div class="form-group span-2">
+                                <label data-i18n="installer_rib">RIB Bancaire</label>
+                                <input type="text" id="inst_rib" class="form-control form-control-sm" placeholder="ex: 01100511700177518753 ...">
                             </div>
                             <div class="form-group span-2">
                                 <label data-i18n="installer_agreement_doc">Document Officiel d'Agrément (PDF ou Image, 1 ou 2 pages)</label>
@@ -1300,6 +1434,9 @@
                 <div class="dossier-buttons" style="margin-top: 20px; display: flex; flex-direction: column; gap: 10px;">
                     <button class="btn btn-accent" id="btnOpenDossierFolder" onclick="openGeneratedFolder()">
                         📁 <span data-i18n="open_dossier_folder">Ouvrir le Dossier Client</span>
+                    </button>
+                    <button class="btn btn-primary" id="btnOpenMergedPdf" onclick="openMergedPdf()" style="display: none;">
+                        🖨️ <span data-i18n="view_merged_pdf">PDF Complet (Impression)</span>
                     </button>
                     <div id="dossierFilesButtonContainer" style="display: flex; gap: 8px; flex-wrap: wrap;">
                         <button class="btn btn-secondary flex-1" id="btnOpenAnnex1" onclick="openAnnex1Pdf()">

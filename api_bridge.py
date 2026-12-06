@@ -4,9 +4,15 @@ import re
 import base64
 import threading
 import datetime
+import json
+import urllib.request
+import webbrowser
 from db_manager import DatabaseManager
 from pdf_generator import PDFGenerator, sanitize_dossier_name
 from license_manager import verify_license, check_clock_rollback, get_machine_id
+
+APP_VERSION = "2.2.0"
+GITHUB_RELEASES_LATEST_URL = "https://api.github.com/repos/azizou-houssem-eddine/cctv-manager-pro/releases/latest"
 
 class JsApi:
     """Bridge exposed to JavaScript inside pywebview via window.pywebview.api."""
@@ -579,6 +585,99 @@ class JsApi:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    def update_client_status(self, client_id, status):
+        try:
+            ok = self._db.update_client_status(int(client_id), str(status))
+            return {"success": ok}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    # --- Client Attachments (CNI / RC / Authorization PDFs) ---
+    def _get_client_attachments_dir(self, client_id: int, create: bool = False) -> str | None:
+        client = self._db.get_client(int(client_id))
+        if not client:
+            return None
+        cname = client.get("full_name") or client.get("company_name") or f"Client_{client_id}"
+        sanitized = sanitize_dossier_name(cname)
+        root_dir = self._db.get_dossier_root_dir()
+        att_dir = os.path.abspath(os.path.join(root_dir, sanitized, "pieces_jointes"))
+        if create:
+            os.makedirs(att_dir, exist_ok=True)
+        return att_dir
+
+    def list_client_attachments(self, client_id):
+        try:
+            att_dir = self._get_client_attachments_dir(int(client_id), create=False)
+            if not att_dir or not os.path.exists(att_dir):
+                return {"success": True, "data": []}
+            files = []
+            for name in sorted(os.listdir(att_dir)):
+                fpath = os.path.join(att_dir, name)
+                if os.path.isfile(fpath):
+                    st = os.stat(fpath)
+                    files.append({
+                        "name": name,
+                        "size_kb": round(st.st_size / 1024.0, 1),
+                        "modified": datetime.datetime.fromtimestamp(st.st_mtime).strftime("%d/%m/%Y %H:%M"),
+                        "path": fpath
+                    })
+            return {"success": True, "data": files}
+        except Exception as e:
+            return {"success": False, "error": str(e), "data": []}
+
+    def add_client_attachment(self, client_id, filename, data_b64):
+        try:
+            if not filename or not data_b64:
+                return {"success": False, "error": "Fichier invalide"}
+            att_dir = self._get_client_attachments_dir(int(client_id), create=True)
+            if not att_dir:
+                return {"success": False, "error": "Client introuvable"}
+            safe_name = re.sub(r'[\\/*?:"<>|\x00-\x1f]', '_', os.path.basename(str(filename).strip()))
+            if not safe_name:
+                safe_name = "piece_jointe.pdf"
+            raw_b64 = str(data_b64)
+            if ";base64," in raw_b64:
+                raw_b64 = raw_b64.split(";base64,", 1)[1]
+            raw_bytes = base64.b64decode(raw_b64)
+            dest = os.path.join(att_dir, safe_name)
+            with open(dest, "wb") as f:
+                f.write(raw_bytes)
+            return {"success": True, "filename": safe_name, "path": dest}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def delete_client_attachment(self, client_id, filename):
+        try:
+            att_dir = self._get_client_attachments_dir(int(client_id), create=False)
+            if not att_dir:
+                return {"success": False, "error": "Client introuvable"}
+            safe_name = os.path.basename(str(filename or ""))
+            target = os.path.abspath(os.path.join(att_dir, safe_name))
+            if not target.startswith(os.path.abspath(att_dir) + os.sep):
+                return {"success": False, "error": "Chemin invalide"}
+            if os.path.exists(target) and os.path.isfile(target):
+                os.remove(target)
+                return {"success": True}
+            return {"success": False, "error": "Fichier introuvable"}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def open_client_attachment(self, client_id, filename):
+        try:
+            att_dir = self._get_client_attachments_dir(int(client_id), create=False)
+            if not att_dir:
+                return {"success": False, "error": "Client introuvable"}
+            safe_name = os.path.basename(str(filename or ""))
+            target = os.path.abspath(os.path.join(att_dir, safe_name))
+            if not target.startswith(os.path.abspath(att_dir) + os.sep):
+                return {"success": False, "error": "Chemin invalide"}
+            if os.path.exists(target):
+                os.startfile(target)
+                return {"success": True}
+            return {"success": False, "error": "Fichier introuvable"}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     # --- PDF & Folder Actions ---
     def get_document_preview(self, client_id, doc_type):
         """
@@ -671,6 +770,11 @@ class JsApi:
             cameras = data.get("cameras", [])
             root_dir = self._db.get_dossier_root_dir()
             res = self._pdf_gen.generate_client_dossier(client, cameras, base_dir=root_dir, dossier_type="1er dossier")
+            # Auto-advance client dossier status
+            missing_sns = sum(1 for c in cameras if not (c.get("serial_number") or "").strip())
+            next_status = "awaiting_serials" if (cameras and missing_sns > 0) else "dossier1_ready"
+            if client.get("dossier_status") != "dossier2_ready":
+                self._db.update_client_status(cid, next_status)
             return {
                 "success": True,
                 "folder": res.get("folder"),
@@ -679,6 +783,7 @@ class JsApi:
                 "annex5": res.get("annex5"),
                 "agreement": res.get("agreement"),
                 "pv_reception": res.get("pv_reception"),
+                "merged_pdf": res.get("merged_pdf"),
                 "files": res.get("files"),
                 "client_name": client.get("full_name") or client.get("company_name")
             }
@@ -700,6 +805,21 @@ class JsApi:
             cameras = data.get("cameras", [])
             root_dir = self._db.get_dossier_root_dir()
             res = self._pdf_gen.generate_second_dossier(client, cameras, base_dir=root_dir)
+            if res.get("success"):
+                self._db.update_client_status(cid, "dossier2_ready")
+            return res
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def generate_merged_dossier(self, client_id, dossier_num=1):
+        """Generate dossier and immediately open the single merged print-ready PDF."""
+        try:
+            res = self.generate_second_dossier(client_id) if int(dossier_num) == 2 else self.generate_client_dossier(client_id)
+            if not res.get("success"):
+                return res
+            merged_path = res.get("merged_pdf")
+            if merged_path and os.path.exists(merged_path):
+                os.startfile(merged_path)
             return res
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -841,5 +961,48 @@ class JsApi:
             if ok:
                 self._pdf_gen.set_installer_profile(self._db.get_installer_profile())
             return {"success": ok}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    # --- GitHub Auto-Update Check ---
+    @staticmethod
+    def _parse_version(v: str) -> tuple[int, ...]:
+        nums = re.findall(r'\d+', str(v or "0"))
+        return tuple(int(n) for n in nums[:3]) if nums else (0,)
+
+    def check_for_updates(self):
+        """Non-blocking check against GitHub Releases for newer versions."""
+        try:
+            req = urllib.request.Request(
+                GITHUB_RELEASES_LATEST_URL,
+                headers={"User-Agent": f"CCTV-Manager-Pro/{APP_VERSION}", "Accept": "application/vnd.github+json"}
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            tag = (payload.get("tag_name") or "").lstrip("vV").strip()
+            html_url = payload.get("html_url") or "https://github.com/azizou-houssem-eddine/cctv-manager-pro/releases"
+            update_available = bool(tag) and self._parse_version(tag) > self._parse_version(APP_VERSION)
+            return {
+                "success": True,
+                "current_version": APP_VERSION,
+                "latest_version": tag or APP_VERSION,
+                "update_available": update_available,
+                "release_url": html_url,
+                "release_name": payload.get("name") or f"v{tag}"
+            }
+        except Exception as e:
+            return {
+                "success": False,
+                "current_version": APP_VERSION,
+                "update_available": False,
+                "error": str(e)
+            }
+
+    def open_external_url(self, url):
+        try:
+            if url and str(url).startswith(("https://", "http://")):
+                webbrowser.open(str(url))
+                return {"success": True}
+            return {"success": False, "error": "URL invalide"}
         except Exception as e:
             return {"success": False, "error": str(e)}
